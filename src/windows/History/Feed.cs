@@ -6,7 +6,10 @@ using System.Threading;
 namespace BatteryMonitor;
 
 internal readonly record struct Reading(long Time, int Level, bool Charging);
-internal sealed record Snapshot(int Model, int Level, int State, double Hours, Reading[] Points);
+internal sealed record DeviceInfo(int Millivolts, double Rate, int Dpi, int Hz, int MotionSync,
+    int LiftOff, int Rssi, string Mouse, string Radio, string Usb);
+internal sealed record Snapshot(int Model, int Level, int State, double Hours, Reading[] Points,
+    DeviceInfo? Info = null);
 
 // Mirrors mouse_history.h. No file access or HID handles in the viewer.
 internal sealed class Feed
@@ -14,7 +17,7 @@ internal sealed class Feed
     [DllImport("kernel32.dll")] private static extern nint MapViewOfFile(nint mapping, uint access, uint high, uint low, nuint length);
     [DllImport("user32.dll")] private static extern bool PostMessageW(nint hwnd, uint msg, nint wp, nint lp);
 
-    private const int Header = 40, Stride = 16, MaxCount = 16000;
+    private const int Header = 144, Stride = 16, MaxCount = 16000;
     private readonly nint view;
     private readonly Mutex gate = new();
     private readonly EventWaitHandle wake = new(false, EventResetMode.AutoReset);
@@ -31,6 +34,15 @@ internal sealed class Feed
         parent.SafeWaitHandle = new SafeWaitHandle(nint.Parse(args[5]), true);
     }
 
+    private DeviceInfo ReadInfo()
+    {
+        int Number(int offset) => Marshal.ReadInt32(view, offset);
+        string Version(int offset) => Marshal.PtrToStringAnsi(view + offset, 24)!.TrimEnd('\0');
+        return new(Number(48), BitConverter.Int64BitsToDouble(Marshal.ReadInt64(view, 40)),
+                   Number(52), Number(56), Number(60), Number(64), Number(68),
+                   Version(72), Version(96), Version(120));
+    }
+
     public void Start(HistoryWindow window, bool test)
     {
         var dispatcher = window.DispatcherQueue;
@@ -42,7 +54,7 @@ internal sealed class Feed
                     Snapshot data;
                     bool activate;
                     try {
-                        if (Marshal.ReadInt32(view) != 0x464d0001 || Marshal.ReadInt32(view, 8) == 2) break;
+                        if (Marshal.ReadInt32(view) != 0x464d0002 || Marshal.ReadInt32(view, 8) == 2) break;
                         owner = Marshal.ReadInt32(view, 4);
                         activate = Marshal.ReadInt32(view, 8) == 1;
                         Marshal.WriteInt32(view, 8, 0);
@@ -55,13 +67,15 @@ internal sealed class Feed
                                             Marshal.ReadInt32(view, offset + 12) != 0);
                         }
                         data = new(Marshal.ReadInt32(view, 16), Marshal.ReadInt32(view, 20),
-                                   Marshal.ReadInt32(view, 24), BitConverter.Int64BitsToDouble(Marshal.ReadInt64(view, 32)), points);
+                                   Marshal.ReadInt32(view, 24), BitConverter.Int64BitsToDouble(Marshal.ReadInt64(view, 32)),
+                                   points, ReadInfo());
                     } finally { gate.ReleaseMutex(); }
                     dispatcher.TryEnqueue(() => {
                         if (closed) return;
                         window.SetData(data);
                         if (test) {
-                            if (data.Model != 256 || data.Level != 93 || data.Points.Length != 3)
+                            if (data.Model != 256 || data.Level != 93 || data.Points.Length != 3 ||
+                                data.Info != new DeviceInfo(4236, 0, 1600, 4000, 0, 1, -35, "8.0.3", "8.0.2", "8.0.1"))
                                 throw new InvalidOperationException("History transfer");
                             window.Close();
                         } else if (activate) window.BringForward();

@@ -97,7 +97,11 @@ jobs:
 
           Both include a compact .NET runtime and WinUI 3 for offline use. To update, close Battery Monitor and run Setup, or extract the portable ZIP into a new folder. Your saved readings and settings carry over.
 
-          Hover over the percentage to see the battery chart, click for history, or right-click for alerts and startup.
+          **UltralightX** — Hover for wireless signal, DPI and polling rate. Right-click to change DPI, polling rate or Motion Sync, or open XPanel. Automatic checks are read-only.
+
+          **Battery history** — Click the percentage for the WinUI 3 history view. Compare the live level with the last saved reading, check time left and view 24 hours, 7 days or 30 days of history. Expand Device information for voltage, discharge rate and supported receiver details.
+
+          [Features and usage](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)
 
           These builds are unsigned. SHA256SUMS.txt contains checksums for both downloads." \
             "BatteryMonitor-Setup-$version.exe" "BatteryMonitor-$version-portable.zip" SHA256SUMS.txt

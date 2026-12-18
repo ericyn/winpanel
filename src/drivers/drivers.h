@@ -22,4 +22,17 @@ struct PollContext {
     }
 };
 
-void PollFinalmouse(PollContext& ctx);
+namespace ulx {
+inline constexpr int dpiPresets[] = {400, 800, 1200, 1600, 2400, 3200, 6400};
+inline constexpr int rates[] = {500, 1000, 2000, 4000, 8000};
+enum class Setting : BYTE { Dpi = 16, Rate = 17, Sync = 18 };
+struct Change {
+    std::wstring path;
+    Setting setting;
+    int expected;
+    int value;
+};
+}
+
+// Normal polls are read-only. An explicit change succeeds only on readback.
+bool PollFinalmouse(PollContext& ctx, const ulx::Change* change = nullptr);

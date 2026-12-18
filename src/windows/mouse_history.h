@@ -1,6 +1,7 @@
 #pragma once
 #include "history_channel.h"
 #include "../battery_history.h"
+#include "../runtime_estimate.h"
 #include "../devices.h"
 #include <ctime>
 
@@ -11,10 +12,12 @@ struct Reading { int64_t timestamp; int percent, charging; };
 struct Mailbox {
     DWORD magic, owner, command, clear;
     int model, level, state, count;
-    double hours;
+    double hours, percentPerHour;
+    int millivolts;
+    UlxInfo ulx;
     Reading data[battery_history::kMaxSamples];
 };
-static_assert(offsetof(Mailbox, data) == 40 && sizeof(Reading) == 16);
+static_assert(offsetof(Mailbox, ulx) == 52 && offsetof(Mailbox, data) == 144 && sizeof(Reading) == 16);
 using Channel = history_ipc::Channel<Mailbox>;
 inline Channel channel;
 inline std::wstring activeKey;
@@ -45,21 +48,26 @@ inline bool Publish(HWND owner, const DeviceStatus& d, bool record, bool activat
     auto points = battery_history::GetStore().For<battery_history::Reading>(
         d.key, now - battery_history::kRetentionSeconds, now);
     bool live = d.connected && !d.asleep && d.percent >= 0;
-    double hours = live && !d.charging && record ? battery_history::HoursRemaining(d.key) : -1;
+    const auto forecast = live && !d.charging && record
+        ? battery_history::EstimateSortedRuntime(points, now) : battery_history::RuntimeEstimate{};
+    const bool ready = forecast.state == battery_history::RuntimeState::Ready;
     Channel::Lock lock(channel);
     if (!lock || points.size() > battery_history::kMaxSamples) return false;
     auto& b = *channel.box;
     if (!points.empty() && !VirtualAlloc(b.data, points.size() * sizeof(Reading), MEM_COMMIT, PAGE_READWRITE))
         return false;
     if (b.command == 2) return false;
-    b.magic = 0x464d0001;
+    b.magic = 0x464d0002;
     b.owner = HandleToULong(owner);
     b.model = d.key == L"finalmouse:0100" ? 0x0100 : d.key == L"finalmouse:0301" ? 0x0301 : 0x0300;
     activeKey = d.key;
     b.level = d.percent;
     b.state = !live ? (d.asleep ? 2 : 3) : d.charging ? 1 : 0;
     if (!record) b.state |= 4;
-    b.hours = hours;
+    b.hours = ready ? forecast.hoursRemaining : -1;
+    b.percentPerHour = ready ? forecast.percentPerHour : 0;
+    b.millivolts = live ? d.millivolts : 0;
+    b.ulx = live ? d.ulx : UlxInfo{};
     b.count = 0;
     for (const auto& p : points) b.data[b.count++] = {p.timestamp, p.percent, p.charging};
     if (activate) { b.command = 1; AllowSetForegroundWindow(channel.pid); }

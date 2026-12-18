@@ -10,6 +10,8 @@ namespace {
 // Scripted dongle: writing wake/all on a collection queues that collection's status burst.
 std::map<std::wstring, std::vector<std::vector<BYTE>>> bursts;
 std::vector<std::vector<BYTE>> pending;
+std::vector<BYTE> expectedWrite;
+std::vector<std::vector<BYTE>> readback;
 std::vector<std::pair<std::wstring, std::vector<BYTE>>> writes;
 std::set<std::wstring> rejectWrites;  // collections without the output report the driver uses
 int opens = 0;
@@ -51,7 +53,7 @@ PollContext Poll(std::vector<HidColl> colls, std::map<std::wstring, std::vector<
     return ctx;
 }
 
-// The only requests the driver may send: empty-payload GETs, zero-padded by Write().
+// Polls send only empty-payload GETs, zero-padded by Write().
 std::vector<BYTE> Get(BYTE id, BYTE command) { return { id, 2, (BYTE)(0x80 | command), 0 }; }
 }  // namespace
 
@@ -68,6 +70,12 @@ void HidDev::Close() {
     h_ = INVALID_HANDLE_VALUE;
 }
 bool HidDev::Write(const std::vector<BYTE>& data, int) {
+    if (data.size() > 4) {
+        assert(openPath == L"ulx" && data == expectedWrite);
+        expectedWrite.clear(); // A second write must fail the test.
+        bursts[openPath] = readback;
+        return true;
+    }
     assert(data.size() == 4 && data[1] == 2 && (data[2] & 0x80) && data[3] == 0);  // GET, no payload
     writes.push_back({ openPath, data });
     if (rejectWrites.count(openPath)) return false;
@@ -95,20 +103,66 @@ int main() {
     // on input report 05 carries the voltage (3880 mV = 50% on xpanel's curve) and the charging state.
     auto ulx = Collection(0x0100, L"ulx");
     auto ctx = Poll({ ulx }, { { L"ulx", {
-        Reply(0x03, 10, { '1', '.', '0', 0 }),  // dongle firmware on report 03: ignored
+        Reply(0x03, 10, { '1', '.', '0', 0 }),
         Ulx(3, Millivolts(1600)),               // DPI
         Ulx(5, Millivolts(3880)),
         Ulx(37, { 1 }),
+        Ulx(4, Millivolts(4000)), Ulx(18, {0}), Ulx(21, {1}),
+        Ulx(11, {'8','.','0','.','2'}), Ulx(12, {'8','.','0','.','3','-','a'}),
+        Ulx(36, {1}), Ulx(13, {221}),
     } } });
-    assert(writes.size() == 2 && writes[0].second == Get(0x04, 21) && writes[1].second == Get(0x04, 96));
+    assert(writes.size() == 3 && writes[0].second == Get(2, 10) &&
+           writes[1].second == Get(4, 21) && writes[2].second == Get(4, 96));
     assert(ctx.out.size() == 1 && ctx.IsClaimed(0x361D, 0x0100));
     const auto& s = ctx.out[0];
     assert(s.percent == 50 && s.millivolts == 3880 && s.charging && !s.asleep && s.connected);
     assert(s.name == L"Finalmouse UltralightX" && s.key == L"finalmouse:0100");
     assert(s.kind == DeviceKind::Mouse && s.via == L"2.4 GHz receiver" && s.graceSec == 1800);
+    assert(s.receiverPath == L"ulx" && s.ulx.dpi == 1600 && s.ulx.hz == 4000);
+    assert(s.ulx.motionSync == 0 && s.ulx.liftOff == 1 && s.ulx.rssi == -35 && s.ulx.Bars() == 4);
+    assert(std::string(s.ulx.mouse) == "8.0.3" && std::string(s.ulx.radio) == "8.0.2" &&
+           std::string(s.ulx.usb) == "1.0");
+    UlxInfo signal;
+    assert(signal.Bars() == 0);
+    signal.rssi = -40; assert(signal.Bars() == 3);
+    signal.rssi = -50; assert(signal.Bars() == 2);
+    signal.rssi = -65; assert(signal.Bars() == 1);
     int before = opens;
     PollFinalmouse(ctx);  // claimed devices are not queried again
     assert(opens == before && ctx.out.size() == 1);
+
+    // Explicit changes must target the same awake ULX, match the displayed value,
+    // send exactly the selected preset once, and be confirmed by a fresh query.
+    using Setting = ulx::Setting;
+    auto status = [](int dpi, int hz, BYTE sync, BYTE link = 1) {
+        return std::vector<std::vector<BYTE>>{ Ulx(36, {link}), Ulx(3, Millivolts(dpi)),
+            Ulx(4, Millivolts(hz)), Ulx(18, {sync}), Ulx(5, Millivolts(3880)) };
+    };
+    auto apply = [&](ulx::Change change, std::vector<BYTE> command, BYTE link = 1) {
+        expectedWrite = command;
+        bursts[L"ulx"] = status(1600, 4000, 0, link);
+        PollContext fresh;
+        fresh.colls = {ulx};
+        bool result = PollFinalmouse(fresh, &change);
+        assert(expectedWrite.empty());
+        return result;
+    };
+    const ulx::Change dpi{L"ulx", Setting::Dpi, 1600, 800};
+    const std::vector<BYTE> set800{4, 4, 0x90, 2, 0x20, 3};
+    readback = status(800, 4000, 0);
+    assert(apply(dpi, set800));
+    readback = status(1600, 1000, 0);
+    assert(apply({L"ulx", Setting::Rate, 4000, 1000}, {4, 4, 0x91, 2, 0xe8, 3}));
+    readback = status(1600, 4000, 1);
+    assert(apply({L"ulx", Setting::Sync, 0, 1}, {4, 3, 0x92, 1, 1}));
+    assert(!apply(dpi, set800)); // old value returned
+    readback.clear();
+    assert(!apply(dpi, set800));
+    assert(!apply(dpi, {}, 0));
+    assert(!apply({L"other", Setting::Dpi, 1600, 800}, {}));
+    assert(!apply({L"ulx", Setting::Dpi, 1200, 800}, {}));
+    assert(!apply({L"ulx", Setting::Rate, 4000, 9999}, {}));
+    assert(!apply({L"ulx", Setting::Sync, 0, 2}, {}));
 
     // Same calibration points as xpanel (and OpenMouse's tests); the charging state may come first.
     const int curve[][2] = { { 2950, 0 }, { 3000, 0 }, { 3640, 8 }, { 3880, 50 }, { 4276, 88 }, { 4380, 100 }, { 4450, 100 } };

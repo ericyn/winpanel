@@ -16,7 +16,8 @@ public sealed partial class HistoryWindow : Window
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     private Snapshot? data;
     private Reading[] shown = [];
-    private readonly TextBlock[] values = new TextBlock[5];
+    private readonly TextBlock[] infoValues;
+    private readonly StackPanel[] infoFields;
     private long start, span;
     internal event Action<int>? ClearRequested;
 
@@ -28,21 +29,29 @@ public sealed partial class HistoryWindow : Window
         AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         Period.SelectedIndex = 1;
-        string[] names = ["Latest", "Lowest", "Highest", "Change", "Readings"];
-        for (int i = 0; i < names.Length; i++) {
-            Stats.ColumnDefinitions.Add(new ColumnDefinition());
-            var column = new StackPanel { Spacing = 4 };
-            column.Children.Add(new TextBlock { Text = names[i], FontSize = 12, Opacity = .78 });
-            values[i] = new TextBlock { FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
-            column.Children.Add(values[i]);
-            Grid.SetColumn(column, i);
-            Stats.Children.Add(column);
+        string[] labels = ["Battery voltage", "Discharge rate", "Since last charge",
+                           "DPI", "Polling rate", "Wireless signal", "Lift-off distance", "Motion Sync", "Connection",
+                           "Mouse firmware", "Dongle RF firmware", "Dongle USB firmware"];
+        infoFields = new StackPanel[labels.Length];
+        infoValues = new TextBlock[labels.Length];
+        int columns = InfoGrid.ColumnDefinitions.Count;
+        for (int i = 0; i < labels.Length; i++) {
+            if (i % columns == 0) InfoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var field = infoFields[i] = new StackPanel { Spacing = 3 };
+            field.Children.Add(new TextBlock { Text = labels[i], FontSize = 12, Opacity = .78,
+                                               TextWrapping = TextWrapping.Wrap });
+            infoValues[i] = new TextBlock { FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                                            TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+            field.Children.Add(infoValues[i]);
+            Grid.SetRow(field, i / columns);
+            Grid.SetColumn(field, i % columns);
+            InfoGrid.Children.Add(field);
         }
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         double scale = GetDpiForWindow(hwnd) / 96.0;
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        int width = Math.Min(area.Width, (int)(760 * scale));
-        int height = Math.Min(area.Height, (int)(660 * scale));
+        int width = Math.Min(area.Width, (int)(832 * scale));
+        int height = Math.Min(area.Height, (int)(728 * scale));
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         if (AppWindow.Presenter is OverlappedPresenter p)
             p.PreferredMinimumWidth = Math.Min(width, (int)(540 * scale));
@@ -64,20 +73,85 @@ public sealed partial class HistoryWindow : Window
         string state = (next.State & 3) switch {
             1 => "Charging", 2 => "Sleeping", 3 => "Receiver disconnected", _ => "2.4 GHz receiver"
         };
-        Status.Text = (next.Level >= 0 ? $"{next.Level}%  ·  " : "") + state +
-                      ((next.State & 4) != 0 ? "  ·  Recording paused" : "");
+        Level.Text = next.Level >= 0 ? $"{next.Level}%" : "—";
+        // Segoe Fluent Icons Battery0 through Battery9 are contiguous. Battery10 is separate.
+        int bars = Math.Clamp(next.Level, 0, 100) / 10;
+        BatteryIcon.Glyph = bars == 10 ? "\uE83F" : ((char)(0xE850 + bars)).ToString();
+        Status.Text = state + ((next.State & 4) != 0 ? "  ·  Recording paused" : "");
         bool ready = next.Hours > 0 && next.State == 0;
         int hours = ready ? (int)Math.Round(next.Hours) : 0;
         Estimate.Text = ready ? hours >= 24 ? $"~{hours / 24} d {hours % 24} h" : hours < 1 ? "<1 h" : $"~{hours} h"
             : next.State != 0 ? "—" : "Collecting data";
-        Reason.Text = ready ? "Based on recent discharge while using this mouse."
-            : (next.State & 4) != 0 ? "Resume recording to update the estimate."
-            : next.State == 1 ? "Estimates resume after charging."
-            : next.State != 0 ? "Waiting for a new mouse reading."
-            : "Needs four readings over two hours and a drop of at least three percentage points.";
+        Estimate.FontSize = next.State == 0 && !ready ? 14 : 20;
+        Reason.Text = ready ? "Based on recent use"
+            : (next.State & 4) != 0 ? "Resume recording for an estimate"
+            : next.State == 1 ? "Resumes after charging"
+            : next.State != 0 ? "Waiting for a reading"
+            : "Needs 4 readings over 2 hours and a 3-point drop.";
         Prompt.Text = $"Clear all battery readings for {Device.Text}? This can’t be undone.";
         Clear.IsEnabled = next.Points.Length != 0;
+        UpdateDetails(next);
         Refresh();
+    }
+
+    private void SummaryResized(object sender, SizeChangedEventArgs e) => ArrangeSummary(e.NewSize.Width);
+
+    private void ArrangeSummary(double width)
+    {
+        // Keep equal card widths when the window narrows to two cards per row.
+        int columns = width < 660 ? 2 : 4;
+        int span = 4 / columns;
+        if (Grid.GetColumnSpan((Border)Stats.Children[0]) == span) return;
+        Stats.RowSpacing = columns == 2 ? Stats.ColumnSpacing : 0;
+        for (int i = 0; i < Stats.Children.Count; i++) {
+            var card = (Border)Stats.Children[i];
+            Grid.SetRow(card, i / columns);
+            Grid.SetColumn(card, i % columns * span);
+            Grid.SetColumnSpan(card, span);
+        }
+    }
+
+    private void DetailsResized(object sender, SizeChangedEventArgs e)
+    {
+        if (Details.IsExpanded && e.NewSize.Height > e.PreviousSize.Height)
+            Details.StartBringIntoView();
+    }
+
+    private static string SinceCharge(Snapshot snapshot, long now)
+    {
+        if ((snapshot.State & 3) == 1) return "Charging";
+        var points = snapshot.Points;
+        int last = Array.FindLastIndex(points, p => p.Charging);
+        if (last < 0 || last + 1 >= points.Length) return "Not recorded";
+        long end = points[last + 1].Time;
+        if (end <= points[last].Time || end - points[last].Time > 3600 || end > now) return "Unknown";
+        var age = TimeSpan.FromSeconds(now - end);
+        if (age.Days > 0) return $"~{age.Days} d {age.Hours} h";
+        if (age.Hours > 0) return $"~{age.Hours} h {age.Minutes} min";
+        return age.Minutes > 0 ? $"~{age.Minutes} min" : "<1 min";
+    }
+
+    private void UpdateDetails(Snapshot snapshot)
+    {
+        var info = snapshot.Info;
+        for (int i = 0; i < infoValues.Length; i++) {
+            infoValues[i].Text = "—";
+            infoFields[i].Visibility = i < 3 || snapshot.Model == 0x100
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+        infoValues[2].Text = SinceCharge(snapshot, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        if (info is null) return;
+        if (info.Millivolts > 0) infoValues[0].Text = $"{info.Millivolts / 1000.0:F3} V";
+        if (snapshot.State == 0 && info.Rate > 0) infoValues[1].Text = $"~{info.Rate:0.##} pp/h";
+        if (info.Dpi > 0) infoValues[3].Text = info.Dpi.ToString();
+        if (info.Hz > 0) infoValues[4].Text = $"{info.Hz} Hz";
+        if (info.Rssi < 0) infoValues[5].Text = $"{info.Rssi} dBm";
+        if (info.LiftOff > 0) infoValues[6].Text = $"{info.LiftOff} mm";
+        infoValues[7].Text = info.MotionSync switch { 0 => "Off", 1 => "On", _ => "—" };
+        if ((snapshot.State & 3) < 2) infoValues[8].Text = "2.4 GHz";
+        if (info.Mouse.Length > 0) infoValues[9].Text = info.Mouse;
+        if (info.Radio.Length > 0) infoValues[10].Text = info.Radio;
+        if (info.Usb.Length > 0) infoValues[11].Text = info.Usb;
     }
 
     private void Refresh()
@@ -89,15 +163,16 @@ public sealed partial class HistoryWindow : Window
         Since.Text = days == 1 ? "24 hours ago" : $"{days} days ago";
         shown = data.Points.Where(p => p.Time >= start && p.Time <= start + span).ToArray();
         int n = shown.Length;
-        values[0].Text = n > 0 ? $"{shown[^1].Level}%" : "—";
-        values[1].Text = n > 0 ? $"{shown.Min(p => p.Level)}%" : "—";
-        values[2].Text = n > 0 ? $"{shown.Max(p => p.Level)}%" : "—";
-        values[3].Text = n > 1 ? $"{shown[^1].Level - shown[0].Level:+0;-0;0} pp" : "—";
-        values[4].Text = n.ToString();
+        RangeLabel.Text = ((ComboBoxItem)Period.SelectedItem).Content.ToString();
+        ReadingCount.Text = n.ToString();
+        Change.Text = n > 1 ? $"{shown[^1].Level - shown[0].Level:+0;-0;0} pp" : "—";
+        Extremes.Text = n > 0 ? $"Low {shown.Min(p => p.Level)}%  ·  High {shown.Max(p => p.Level)}%" : "No readings";
+        Latest.Text = n > 0
+            ? $"Last recorded {shown[^1].Level}%  ·  {DateTimeOffset.FromUnixTimeSeconds(shown[^1].Time).ToLocalTime():g}"
+            : "No readings in this period";
         Chart.Visibility = n > 1 ? Visibility.Visible : Visibility.Collapsed;
-        Notice.Text = n == 0 ? "No readings in this period." : n == 1
+        Notice.Text = n == 0 ? "Choose a longer period or wait for a new reading." : n == 1
             ? "The chart will appear after the next reading." : "Dashed lines show increases. Gaps indicate missing readings.";
-        Notice.FontSize = 12;
         DrawPlot();
     }
 
@@ -107,7 +182,7 @@ public sealed partial class HistoryWindow : Window
         Plot.Children.Clear();
         Labels.Children.Clear();
         double w = testWidth ?? Plot.ActualWidth, h = Plot.Height;
-        var foreground = Device.Foreground;
+        var foreground = Level.Foreground;
         var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
         for (int i = 0; i < 5; i++) {
             double y = h * i / 4;
@@ -162,23 +237,57 @@ public sealed partial class HistoryWindow : Window
             if (GetModuleHandleW(System.IO.Path.Combine(AppContext.BaseDirectory, name)) == 0)
                 throw new InvalidOperationException($"Expected app-local {name}");
         }
-        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || AppTitleBar.Title != Title ||
+        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || Title != "Battery Monitor" ||
             SystemBackdrop is not MicaBackdrop || Content is not FrameworkElement root)
             throw new InvalidOperationException("Integrated title bar");
-        if (Period.SelectedIndex != 1 || Period.Items.Count != 3 || Clear.Flyout != Confirmation)
+        if (Period.SelectedIndex != 1 || Period.Items.Count != 3 || Clear.Flyout != Confirmation ||
+            Confirmation.Placement != Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight)
             throw new InvalidOperationException("History controls");
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var info = new DeviceInfo(4236, 2, 1600, 4000, 0, 1, -35, "8.0.3", "8.0.2", "8.0.1");
+        var test = new Snapshot(256, 84, 0, 42, [new(now - 7800, 90, true), new(now - 7200, 90, false)], info);
+        SetData(test);
+        Details.IsExpanded = true;
+        if (InfoGrid.ColumnDefinitions.Count != 3 || InfoGrid.RowDefinitions.Count != 4)
+            throw new InvalidOperationException("Device information grid");
+        for (int i = 0; i < infoFields.Length; i++) {
+            if (Grid.GetRow(infoFields[i]) != i / 3 || Grid.GetColumn(infoFields[i]) != i % 3 ||
+                infoFields[i].Children[1] != infoValues[i])
+                throw new InvalidOperationException("Device information cell");
+        }
+        if (infoValues[1].Text != "~2 pp/h" || infoValues[3].Text != "1600" ||
+            infoValues[4].Text != "4000 Hz" || infoValues[5].Text != "-35 dBm" ||
+            infoValues[7].Text != "Off" || infoValues[11].Text != "8.0.1" ||
+            SinceCharge(test, now) != "~2 h 0 min" || SinceCharge(test with { Points = [] }, now) != "Not recorded")
+            throw new InvalidOperationException("Device information");
+        Details.IsExpanded = false;
         Reading[] samples = [new(now - 8 * 86400, 100, false), new(now - 90000, 99, false),
                              new(now - 3600, 92, false), new(now - 60, 88, false), new(now, 90, true)];
-        SetData(new(256, 90, 0, 26, samples));
-        if (shown.Length != 4 || values[0].Text != "90%" || values[1].Text != "88%" ||
-            values[2].Text != "99%" || values[3].Text != "-9 pp" || values[4].Text != "4" ||
-            Estimate.Text != "~1 d 2 h" || !Device.Text.Contains("UltralightX"))
+        SetData(new(256, 89, 0, 26, samples));
+        if (shown.Length != 4 || Level.Text != "89%" || !Latest.Text.StartsWith("Last recorded 90%") ||
+            Extremes.Text != "Low 88%  ·  High 99%" || Change.Text != "-9 pp" || ReadingCount.Text != "4" ||
+            RangeLabel.Text != "Last 7 days" ||
+            Estimate.Text != "~1 d 2 h" || Device.Text != "Finalmouse UltralightX" || AppTitleBar.Title != Title)
             throw new InvalidOperationException("Weekly summary");
         foreach (var theme in new[] { ElementTheme.Dark, ElementTheme.Light }) {
             root.RequestedTheme = theme;
-            root.Measure(new Size(760, 660));
-            root.Arrange(new Rect(0, 0, 760, 660));
+            foreach (int width in new[] { 832, 540, 760 }) {
+                ArrangeSummary(width - 48);
+                root.Measure(new Size(width, 660));
+                root.Arrange(new Rect(0, 0, width, 660));
+                // The hidden test window has no active ScrollViewer viewport.
+                HistoryContent.Measure(new Size(width, double.PositiveInfinity));
+                HistoryContent.Arrange(new Rect(0, 0, width, HistoryContent.DesiredSize.Height));
+                static double Top(FrameworkElement row) =>
+                    Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(row).Y;
+                if (Stats.Children.Count != 4 || Grid.GetRow((Border)Stats.Children[3]) != (width == 540 ? 1 : 0) ||
+                    !Heading.Children.Contains(Period) || !Heading.Children.Contains(Clear) ||
+                    Grid.GetColumn(Clear) != Grid.GetColumn(Period) + 1 || Top(Clear) != Top(Period) ||
+                    !DeviceRow.Children.Contains(Device) || !DeviceRow.Children.Contains(Latest) ||
+                    !(Top(Heading) < Top(DeviceRow) && Top(DeviceRow) < Top(Stats) &&
+                      Top(Stats) < Top(HistoryCard) && Top(HistoryCard) < Top(Details) && Top(Details) < Top(Credits)))
+                    throw new InvalidOperationException("History layout");
+            }
             DrawPlot(624);
             // The long gap must not become a segment. Only the last segment rises.
             var paths = Plot.Children.OfType<Path>().ToArray();
@@ -190,7 +299,8 @@ public sealed partial class HistoryWindow : Window
         }
         Period.SelectedIndex = 0;
         Refresh();
-        if (shown.Length != 3 || values[3].Text != "-2 pp") throw new InvalidOperationException("Day filter");
+        if (shown.Length != 3 || Change.Text != "-2 pp" || RangeLabel.Text != "Last 24 hours")
+            throw new InvalidOperationException("Day filter");
         Period.SelectedIndex = 2;
         Refresh();
         if (shown.Length != 5 || !Clear.IsEnabled) throw new InvalidOperationException("Month filter");
@@ -210,7 +320,9 @@ public sealed partial class HistoryWindow : Window
         SetData(new(256, -1, 2, -1, samples));
         if (Status.Text != "Sleeping") throw new InvalidOperationException("Sleeping");
         SetData(new(256, -1, 3, -1, []));
-        if (Clear.IsEnabled || Chart.Visibility != Visibility.Collapsed || values[4].Text != "0" ||
-            Status.Text != "Receiver disconnected") throw new InvalidOperationException("Empty state");
+        if (Clear.IsEnabled || Chart.Visibility != Visibility.Collapsed || ReadingCount.Text != "0" ||
+            Status.Text != "Receiver disconnected" || Latest.Text != "No readings in this period" ||
+            AppTitleBar.Title != Title || !string.IsNullOrEmpty(AppTitleBar.Subtitle))
+            throw new InvalidOperationException("Empty state");
     }
 }

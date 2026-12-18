@@ -1324,6 +1324,8 @@ void ShowCard(HWND strip, int item) {
     std::vector<Line> lines;
     Mask glyph;
     int W = minW, y = pad, barY = -1, pct = -1, barAlpha = 255, chartY = -1, chartNow = -1, axisY = 0;
+    int signalBars = 0, signalCenter = 0;
+    Mask signalLabel;
     double forecastHours = -1;
     std::vector<std::pair<long long, int>> chart;
     Mask axisLeft, axisNow, axisEnd;
@@ -1361,6 +1363,12 @@ void ShowCard(HWND strip, int item) {
         W = std::max(W, lv.w + 2 * pad);
         Rgb levelColor = it.low ? red : fg;
         lines.push_back({ std::move(lv), levelColor, pad, lvY });
+        signalBars = std::clamp(it.signalBars, 0, 4);
+        if (signalBars) {
+            const wchar_t* labels[] = {L"", L"Weak", L"Fair", L"Good", L"Excellent"};
+            signalLabel = RenderLine(labels[signalBars], body);
+            signalCenter = lvY + lines.back().m.h / 2;
+        }
         y += lines.back().m.h + Px(4);
         // level bar
         pct = it.percent;
@@ -1412,6 +1420,15 @@ void ShowCard(HWND strip, int item) {
         int radius = Px(8);
         FillRound(cv, 0, 0, W, H, radius, border, 255);
         FillRound(cv, 1, 1, W - 2, H - 2, std::max(1, radius - 1), bg, 255);
+    }
+    if (signalBars) {
+        const int x = W - pad - Px(18);
+        cv.Draw(signalLabel, x - Px(7) - signalLabel.w, signalCenter - signalLabel.h / 2, sub, 255);
+        for (int i = 0; i < 4; ++i) {
+            const int height = Px(4 + i * 3);
+            FillRound(cv, x + Px(i * 5), signalCenter + Px(6) - height, Px(3), height,
+                      Px(1), fg, i < signalBars ? 255 : 65);
+        }
     }
     if (barY >= 0) {
         int bw = W - 2 * pad, bh = Px(6);

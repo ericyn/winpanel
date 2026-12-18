@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(BatteryMonitor VERSION 1.0.4 LANGUAGES CXX RC)
+project(BatteryMonitor VERSION 1.1.0 LANGUAGES CXX RC)
 if(NOT WIN32)
     message(FATAL_ERROR "Battery Monitor requires Windows.")
 endif()

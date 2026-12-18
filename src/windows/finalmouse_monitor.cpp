@@ -18,7 +18,8 @@ constexpr wchar_t kSettings[] = L"Software\\WirelessBattery";
 constexpr wchar_t kRun[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr UINT kResult = WM_APP + 1, kClick = WM_APP + 2, kHover = WM_APP + 3, kTray = WM_APP + 4;
 enum Timer { Layout = 1, Refresh, AlertTimeout };
-enum Command { History = 1, Record, Startup, Poll, Exit, Warn = 100, Interval = 200 };
+enum Command { History = 1, Record, Startup, Poll, Exit, XPanel, MotionSync,
+               Warn = 100, Interval = 200, Dpi = 300, Rate = 400 };
 constexpr int levels[] = {-1, 5, 10, 15, 20, 25, 30, 35, 40};
 constexpr DWORD intervals[] = {30, 60, 120, 300, 600, 900, 1800, 3600};
 HWND window{};
@@ -32,6 +33,9 @@ bool previewOnLaunch = false;
 int threshold = 20, lastLevel = -1;
 ULONGLONG lastReading = 0, lastPoll = 0;
 DeviceStatus mouse;
+// One change at a time. Only the polling thread touches the receiver.
+std::atomic<ulx::Change*> pending{};
+bool changing = false;
 
 DWORD Setting(const wchar_t* name, DWORD fallback, const wchar_t* path = kSettings) {
     DWORD value, size = sizeof(value);
@@ -87,7 +91,8 @@ DWORD WINAPI PollThread(void*) {
         if (rescan.exchange(false)) ctx.colls = EnumHidForVendor(0x361d);
         ctx.claimed.clear();
         ctx.out.clear();
-        PollFinalmouse(ctx);
+        std::unique_ptr<ulx::Change> change(pending.exchange(nullptr));
+        const bool verified = PollFinalmouse(ctx, change.get());
         auto reading = std::make_unique<DeviceStatus>();
         if (ctx.out.empty()) {
             reading->connected = false;
@@ -95,7 +100,8 @@ DWORD WINAPI PollThread(void*) {
         } else *reading = std::move(ctx.out.front());
         DWORD delay = seconds.load() * 1000;
         if (retry && reading->percent < 0) delay = 3500;
-        if (PostMessageW(window, kResult, 0, reinterpret_cast<LPARAM>(reading.get()))) reading.release();
+        const WPARAM result = !change ? 0 : verified ? 1 : 2;
+        if (PostMessageW(window, kResult, result, reinterpret_cast<LPARAM>(reading.get()))) reading.release();
         DWORD event = WaitForMultipleObjects(2, events, FALSE, delay);
         if (event == WAIT_OBJECT_0 || event == WAIT_FAILED) break;
         retry = event == WAIT_OBJECT_0 + 1;
@@ -155,6 +161,16 @@ void Draw(bool hover = false) {
     item.full = item.charging && mouse.percent == 100;
     item.low = !item.charging && mouse.percent >= 0 && mouse.percent <= threshold;
     if (mouse.connected) item.info.push_back(L"2.4 GHz receiver");
+    if (hover && !item.dim && mouse.connected) {
+        item.signalBars = mouse.ulx.Bars();
+        wstring settings;
+        if (mouse.ulx.dpi) settings = std::to_wstring(mouse.ulx.dpi) + L" DPI";
+        if (mouse.ulx.hz) {
+            if (!settings.empty()) settings += L"  \u00b7  ";
+            settings += std::to_wstring(mouse.ulx.hz) + L" Hz";
+        }
+        if (!settings.empty()) item.info.push_back(settings);
+    }
     if (hover && record) {
         for (const auto& p : battery_history::Recent(mouse.key, 24))
             item.trend.emplace_back(p.secondsAgo, p.percent);
@@ -216,6 +232,21 @@ void OnReading(DeviceStatus d) {
     if (first) memory_trim::Soon();
 }
 
+template<size_t N>
+void Presets(HMENU menu, UINT base, const wchar_t* title, const int (&choices)[N],
+             int current, const wchar_t* unit) {
+    HMENU list = CreatePopupMenu();
+    for (UINT i = 0; i < N; ++i) {
+        auto label = std::to_wstring(choices[i]) + unit;
+        AppendMenuW(list, MF_STRING, base + i, label.c_str());
+        if (current == choices[i]) CheckMenuRadioItem(list, 0, i, i, MF_BYPOSITION);
+    }
+    wstring caption = title;
+    if (current) caption += L"  \u00b7  " + std::to_wstring(current) + unit;
+    AppendMenuW(menu, MF_POPUP | (changing || !current ? MF_GRAYED : 0),
+                reinterpret_cast<UINT_PTR>(list), caption.c_str());
+}
+
 void Menu() {
     // Preserve the taskbar menu theme where the Windows 11 theme library
     // exposes these optional entry points. Fall back to the default menu.
@@ -230,6 +261,17 @@ void Menu() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, History, L"Battery &history...");
     SetMenuDefaultItem(menu, History, FALSE);
+    // Capture exactly what the user saw, even if a poll completes inside TrackPopupMenuEx.
+    const auto settings = mouse.ulx;
+    const auto target = mouse.receiverPath;
+    if (mouse.key == L"finalmouse:0100") {
+        Presets(menu, Dpi, L"&DPI", ulx::dpiPresets, settings.dpi, L"");
+        Presets(menu, Rate, L"Polling rate", ulx::rates, settings.hz, L" Hz");
+        UINT flags = changing || settings.motionSync < 0 ? MF_GRAYED : MF_STRING;
+        AppendMenuW(menu, flags | (settings.motionSync == 1 ? MF_CHECKED : 0), MotionSync, L"&Motion Sync");
+    }
+    AppendMenuW(menu, MF_STRING, XPanel, L"Open &XPanel");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, record ? MF_CHECKED : MF_STRING, Record, L"&Record battery history");
     for (UINT i = 0; i < std::size(levels); ++i) {
         auto label = levels[i] < 0 ? L"Off" : std::to_wstring(levels[i]) + L"%";
@@ -260,7 +302,23 @@ void Menu() {
                                 pt.x, pt.y, window, taskbar ? &params : nullptr);
     DestroyMenu(menu);
     PostMessageW(window, WM_NULL, 0, 0);
+    auto request = [&](ulx::Setting setting, int previous, int value) {
+        if (changing || target.empty() || value == previous || previous < 0) return;
+        changing = true;
+        pending.store(new ulx::Change{target, setting, previous, value});
+        SetEvent(refresh);
+    };
     if (cmd == History) ShowHistory(true);
+    else if (cmd >= Dpi && cmd < Dpi + std::size(ulx::dpiPresets))
+        request(ulx::Setting::Dpi, settings.dpi, ulx::dpiPresets[cmd - Dpi]);
+    else if (cmd >= Rate && cmd < Rate + std::size(ulx::rates))
+        request(ulx::Setting::Rate, settings.hz, ulx::rates[cmd - Rate]);
+    else if (cmd == MotionSync) request(ulx::Setting::Sync, settings.motionSync, !settings.motionSync);
+    else if (cmd == XPanel) {
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", L"https://xpanel.finalmouse.com/",
+                                                    nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+            MessageBoxW(window, L"Could not open XPanel in the default browser.", kTitle, MB_ICONWARNING);
+    }
     else if (cmd == Exit) PostMessageW(window, WM_CLOSE, 0, 0);
     else if (cmd == Record) {
         record = !record;
@@ -289,6 +347,10 @@ LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case kResult: {
             std::unique_ptr<DeviceStatus> reading(reinterpret_cast<DeviceStatus*>(lp));
             OnReading(std::move(*reading));
+            if (wp) changing = false;
+            if (wp == 2)
+                MessageBoxW(window, L"Could not confirm the setting. Wake your mouse and refresh to check its current value.",
+                            kTitle, MB_ICONWARNING);
             return 0;
         }
         case kClick: if (wp) ShowHistory(true); else Menu(); return 0;
@@ -400,6 +462,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
         DispatchMessageW(&msg);
     }
     if (worker) { WaitForSingleObject(worker, INFINITE); CloseHandle(worker); }
+    delete pending.exchange(nullptr);
     while (PeekMessageW(&msg, nullptr, kResult, kResult, PM_REMOVE))
         delete reinterpret_cast<DeviceStatus*>(msg.lParam);
     CloseHandle(quit);

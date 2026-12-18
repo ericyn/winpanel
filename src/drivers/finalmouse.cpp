@@ -7,12 +7,12 @@
 //
 // Frames on the vendor collection (usage page FF00), zero-padded to the report length:
 //   [report id][inner length = 2 + n][0x80 | command][n][n payload bytes]
-// A write with an empty payload is a GET; replies come back as input reports with the plain command.
+// An empty payload is a GET. A nonempty one changes a setting (explicit ULX menu actions only).
 //  * ULX dongle 0100 (FF00:0001): output report 04, replies on input report 05.
 //  * SLX dongles 0300 / 0301 (FF00, usage not pinned down): output report 01, replies on input 02.
 //    OpenMouse inferred these report ids from xpanel; battery readings through them are confirmed on
 //    Starlight X hardware, as on the UltralightX.
-// Only GETs are sent: the read xpanel starts with (ULX lift-off 21, SLX profile roster 57), then
+// Polling uses only GETs: ULX USB firmware on report 02, ULX lift-off 21 or SLX profile roster 57, then
 // wake/all (96), which makes the dongle push its status burst. From that burst:
 //  * 5:  battery voltage, mV u16 LE, mapped with xpanel's calibration curve
 //  * 38: state of charge [percent][mV u16 LE] (preferred when present)
@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace {
 
@@ -56,20 +57,46 @@ int PercentFromMillivolts(int mv) {
 }
 
 struct Status {
+    UlxInfo ulx;
     int soc = -1;       // state of charge, percent
     int mv = 0;         // battery voltage
     int charging = -1;  // -1 = not reported
     int link = -1;
 };
 
+// Keep the dotted version, without the optional build hash or any device IDs.
+void Version(char (&out)[24], const BYTE* p, size_t n) {
+    size_t i = 0;
+    while (i < n && i < sizeof(out) - 1 && ((p[i] >= '0' && p[i] <= '9') || p[i] == '.')) ++i;
+    if (!i || p[0] == '.' || p[i - 1] == '.') return;
+    std::copy_n(p, i, out);
+    out[i] = 0;
+}
+
 bool ValidMillivolts(int mv) { return mv > 0 && mv < 5000; }
 
 void Decode(const std::vector<BYTE>& r, BYTE inId, Status& st) {
-    if (r.size() < 4 || r[0] != inId) return;
+    if (r.size() < 4 || (r[0] != inId && !(inId == 5 && r[0] == 3))) return;
     size_t inner = std::min<size_t>(r[1], r.size() - 2);
     if (inner < 2) return;
     size_t n = std::min<size_t>(r[3], inner - 2);
     const BYTE* p = r.data() + 4;
+    if (r[0] == 3) {
+        if (r[2] == 10) Version(st.ulx.usb, p, n);
+        return;
+    }
+    if (inId == 5 && n) {
+        const int value = n >= 2 ? p[0] | p[1] << 8 : 0;
+        switch (r[2]) {
+        case 3: if (value >= 50 && value <= 26000) st.ulx.dpi = value; break;
+        case 4: if (value > 0 && value <= 8000) st.ulx.hz = value; break;
+        case 11: Version(st.ulx.radio, p, n); break;
+        case 12: Version(st.ulx.mouse, p, n); break;
+        case 13: if (p[0] > 128) st.ulx.rssi = int(p[0]) - 256; break;
+        case 18: if (p[0] <= 1) st.ulx.motionSync = p[0]; break;
+        case 21: if (p[0] <= 3) st.ulx.liftOff = p[0]; break;
+        }
+    }
     switch (r[2]) {
     case kVoltage:
         if (n >= 2 && ValidMillivolts(p[0] | p[1] << 8)) st.mv = p[0] | p[1] << 8;
@@ -94,6 +121,7 @@ bool Get(HidDev& d, BYTE reportId, BYTE command) {
 }
 
 bool Query(HidDev& d, const Model& m, Status& st) {
+    if (!m.slx) Get(d, 2, 10); // Optional USB firmware travels on a different report.
     if (!Get(d, m.outId, m.firstGet) || !Get(d, m.outId, kWakeAll)) return false;
     // xpanel waits up to 1 s for the burst. Once the level is in, the charging state normally follows
     // within the same burst, so only wait briefly for it. The SLX's own percentage (38) is preferred
@@ -102,7 +130,9 @@ bool Query(HidDev& d, const Model& m, Status& st) {
     bool shortened = false;
     for (;;) {
         bool level = st.soc >= 0 || (!m.slx && st.mv > 0);
-        if (level && st.charging >= 0) break;
+        // Signal strength often comes just after the charge flag.
+        if (level && st.charging >= 0 && (m.slx || (st.link >= 0 && st.ulx.rssi && st.ulx.dpi && st.ulx.hz &&
+            st.ulx.motionSync >= 0 && st.ulx.liftOff && st.ulx.mouse[0] && st.ulx.radio[0] && st.ulx.usb[0]))) break;
         if (level && !shortened) {
             end = std::min(end, GetTickCount64() + 150);
             shortened = true;
@@ -115,9 +145,41 @@ bool Query(HidDev& d, const Model& m, Status& st) {
     return true;
 }
 
+template<size_t N>
+bool Contains(const int (&choices)[N], int value) {
+    return std::find(std::begin(choices), std::end(choices), value) != std::end(choices);
+}
+
+int Current(const UlxInfo& info, ulx::Setting setting) {
+    switch (setting) {
+    case ulx::Setting::Dpi: return info.dpi ? info.dpi : -1;
+    case ulx::Setting::Rate: return info.hz ? info.hz : -1;
+    case ulx::Setting::Sync: return info.motionSync;
+    }
+    return -1;
+}
+
+bool Apply(HidDev& d, const Status& st, const ulx::Change& change) {
+    using ulx::Setting;
+    const int value = change.value;
+    if (st.link != 1 || (st.mv == 0 && st.soc < 0) || change.expected < 0 ||
+        change.expected != Current(st.ulx, change.setting)) return false;
+    switch (change.setting) {
+    case Setting::Dpi: if (!Contains(ulx::dpiPresets, value)) return false; break;
+    case Setting::Rate: if (!Contains(ulx::rates, value)) return false; break;
+    case Setting::Sync: if (value != 0 && value != 1) return false; break;
+    default: return false;
+    }
+    if (value == change.expected) return true;
+    const BYTE cmd = 0x80 | static_cast<BYTE>(change.setting);
+    if (change.setting == Setting::Sync) return d.Write({4, 3, cmd, 1, BYTE(value)});
+    return d.Write({4, 4, cmd, 2, BYTE(value), BYTE(value >> 8)});
+}
+
 }  // namespace
 
-void PollFinalmouse(PollContext& ctx) {
+bool PollFinalmouse(PollContext& ctx, const ulx::Change* change) {
+    bool confirmed = false;
     for (const Model& m : kModels) {
         if (ctx.IsClaimed(kVid, m.pid)) continue;
         auto colls = ctx.Find(kVid, m.pid, [&m](const HidColl& c) {
@@ -132,6 +194,15 @@ void PollFinalmouse(PollContext& ctx) {
             if (!d.Open(*c)) continue;
             Status st;
             if (!Query(d, m, st)) continue;
+            if (change && !m.slx && change->path == c->path && c->outLen() >= 6 &&
+                Apply(d, st, *change)) {
+                // Reopen to discard any pre-change reports. Never retry a write.
+                d.Close();
+                Sleep(80);
+                st = {};
+                if (!d.Open(*c) || !Query(d, m, st) || (st.mv == 0 && st.soc < 0)) return false;
+                confirmed = st.link == 1 && Current(st.ulx, change->setting) == change->value;
+            }
             DeviceStatus s;
             if (st.soc >= 0) {
                 s.percent = st.soc;
@@ -143,6 +214,10 @@ void PollFinalmouse(PollContext& ctx) {
                 continue;  // no answer: the UI keeps the last reading dimmed during the grace period
             }
             s.millivolts = st.mv;
+            if (!m.slx && st.link != 0 && !s.asleep) {
+                s.ulx = st.ulx;
+                s.receiverPath = c->path;
+            }
             s.charging = st.charging == 1;
             s.key = L"finalmouse:" + Hex4(m.pid);
             s.name = m.name;
@@ -150,7 +225,9 @@ void PollFinalmouse(PollContext& ctx) {
             s.via = L"2.4 GHz receiver";
             s.graceSec = 1800;
             ctx.Add(s, kVid, m.pid);
+            if (change) return confirmed;
             break;
         }
     }
+    return confirmed;
 }

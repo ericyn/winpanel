@@ -8,6 +8,7 @@
 
 struct WidgetItem {
     int  percent  = -1;     // -1 = unknown
+    int signalBars = 0;     // 1..4 on a live receiver, 0 when unavailable
     bool charging = false;
     bool full     = false;  // on power and fully charged: a green check mark instead of the bolt
     bool dim      = false;  // asleep / stale value
