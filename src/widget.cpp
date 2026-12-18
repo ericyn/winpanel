@@ -85,7 +85,7 @@ std::wstring g_choice = L"all";
 bool g_primaryHidden = false;
 HWND g_dpiBar;  // while a mirror is painted or placed, Px() uses its taskbar's DPI
 
-const wchar_t* kClass = L"WirelessBatteryWidget";
+const wchar_t* kClass = L"WinPanelWidget";
 
 int Dpi() {
     HWND bar = g_dpiBar ? g_dpiBar : g_taskbar;
@@ -122,7 +122,7 @@ static_assert(RecoverHorizontalWidgetX(-50, 120, 100, 0, -1, 2) == 0);        //
 // UI Automation calls go to Explorer and wait for its UI thread, while our widget is a child window
 // of the taskbar, so Explorer in turn waits for our UI thread whenever it lays out or sends input to
 // the widget. Making those calls from our UI thread deadlocks both: Explorer is reported hung
-// ("Cross-process", waiting on BatteryMonitor.exe) and restarted, again and again. So the lookup
+// ("Cross-process", waiting on WinPanel.exe) and restarted, again and again. So the lookup
 // runs on its own thread, which owns no windows, and the UI thread only reads the last rectangle.
 SRWLOCK g_wbLock = SRWLOCK_INIT;
 RECT g_wbRect{};             // last Widgets button rectangle (screen), empty when unknown
@@ -1046,7 +1046,7 @@ void PositionMirror(Mirror& m) {
 
 // The summary text is the strip's window name, so screen readers still read the levels.
 void SetSummary(HWND w) {
-    SetWindowTextW(w, g_tipText.empty() ? L"Battery Monitor" : g_tipText.c_str());
+    SetWindowTextW(w, g_tipText.empty() ? L"WinPanel" : g_tipText.c_str());
 }
 
 void DestroyMirror(Mirror& m) {
@@ -1168,7 +1168,7 @@ constexpr int kCardMessage = -2;
 constexpr UINT_PTR kCardTimer = 1;
 constexpr UINT_PTR kPreviewTimer = 2;
 constexpr UINT kCardDelayMs = 400;
-const wchar_t* kCardClass = L"WirelessBatteryCard";
+const wchar_t* kCardClass = L"WinPanelCard";
 
 const std::vector<RECT>* RectsOf(HWND strip) {
     if (strip == g_wnd) return &g_itemRects;
@@ -1621,12 +1621,12 @@ void BeginDrag(HWND h) {
         WNDCLASSEXW wc{ sizeof(wc) };
         wc.lpfnWndProc = GhostProc;
         wc.hInstance = g_inst;
-        wc.lpszClassName = L"WirelessBatteryWidgetDrag";
+        wc.lpszClassName = L"WinPanelWidgetDrag";
         registered = RegisterClassExW(&wc) != 0;
     }
     DestroyGhost();
     g_ghost = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                              L"WirelessBatteryWidgetDrag", L"", WS_POPUP, r.left, r.top, 1, 1, nullptr, nullptr, g_inst, nullptr);
+                              L"WinPanelWidgetDrag", L"", WS_POPUP, r.left, r.top, 1, 1, nullptr, nullptr, g_inst, nullptr);
     if (g_ghost) {
         const bool plate = g_background;
         g_background = true;

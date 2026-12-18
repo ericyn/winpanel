@@ -1,4 +1,4 @@
-; Inno Setup script for Battery Monitor (https://jrsoftware.org/isinfo.php).
+; Inno Setup script for WinPanel (https://jrsoftware.org/isinfo.php).
 ; Per-user install by default: no administrator rights needed, installs to %LOCALAPPDATA%\Programs.
 ; Setup also offers "Install for all users" (Program Files, needs administrator rights).
 ; Build with installer/build-installer.ps1. Both downloads share the same staged files.
@@ -9,16 +9,16 @@
 
 [Setup]
 AppId={{9884985B-99DA-436B-A13C-C7B14B5D9581}
-AppName=Battery Monitor
+AppName=WinPanel
 AppVersion={#AppVersion}
-AppVerName=Battery Monitor {#AppVersion}
-AppPublisher=Battery Monitor contributors
-AppCopyright=Copyright (C) 2026 Battery Monitor contributors
+AppVerName=WinPanel {#AppVersion}
+AppPublisher=WinPanel contributors
+AppCopyright=Copyright (C) 2026 WinPanel contributors
 VersionInfoVersion={#AppVersion}
-VersionInfoDescription=Battery Monitor Setup
-VersionInfoProductName=Battery Monitor
+VersionInfoDescription=WinPanel Setup
+VersionInfoProductName=WinPanel
 VersionInfoProductVersion={#AppVersion}
-DefaultDirName={autopf}\Battery Monitor
+DefaultDirName={autopf}\WinPanel
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
@@ -27,10 +27,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir={#Root}\dist
-OutputBaseFilename=BatteryMonitor-Setup-{#AppVersion}
-SetupIconFile={#Root}\res\battery-monitor.ico
-UninstallDisplayIcon={app}\BatteryMonitor.exe
-UninstallDisplayName=Battery Monitor
+OutputBaseFilename=WinPanel-Setup-{#AppVersion}
+SetupIconFile={#Root}\res\winpanel.ico
+UninstallDisplayIcon={app}\WinPanel.exe
+UninstallDisplayName=WinPanel
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -48,9 +48,9 @@ Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 #endif
 
 [CustomMessages]
-english.AutostartTask=Start Battery Monitor when I sign in to Windows
+english.AutostartTask=Start WinPanel when I sign in to Windows
 #if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
-chinesesimp.AutostartTask=登录 Windows 时启动 Battery Monitor
+chinesesimp.AutostartTask=登录 Windows 时启动 WinPanel
 #endif
 [Tasks]
 Name: "autostart"; Description: "{cm:AutostartTask}"
@@ -59,13 +59,13 @@ Name: "autostart"; Description: "{cm:AutostartTask}"
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\Battery Monitor"; Filename: "{app}\BatteryMonitor.exe"
+Name: "{autoprograms}\WinPanel"; Filename: "{app}\WinPanel.exe"
 
 [Run]
-Filename: "{app}\BatteryMonitor.exe"; Description: "Start Battery Monitor now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\WinPanel.exe"; Description: "Start WinPanel now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{app}\BatteryMonitor.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitApp"
+Filename: "{app}\WinPanel.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitApp"
 
 [Code]
 const
@@ -77,15 +77,15 @@ var
   Exe: String;
 begin
   Result := '';
-  Exe := ExpandConstant('{app}\BatteryMonitor.exe');
+  Exe := ExpandConstant('{app}\WinPanel.exe');
   if FileExists(Exe) then
     if not Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-      Result := 'Close Battery Monitor from the taskbar and try again.';
+      Result := 'Close WinPanel from the taskbar and try again.';
 end;
 
 function InstalledRunValue(): String;
 begin
-  Result := '"' + ExpandConstant('{app}\BatteryMonitor.exe') + '"';
+  Result := '"' + ExpandConstant('{app}\WinPanel.exe') + '"';
 end;
 
 { Leave other copies, user settings and battery history alone. }
@@ -104,12 +104,12 @@ begin
   begin
     if WizardIsTaskSelected('autostart') then
     begin
-      if RegWriteStringValue(HKCU, RunKey, 'Battery Monitor', InstalledRunValue()) then
+      if RegWriteStringValue(HKCU, RunKey, 'WinPanel', InstalledRunValue()) then
         RemoveOwnAutostart('WirelessBattery');
     end
     else
     begin
-      RemoveOwnAutostart('Battery Monitor');
+      RemoveOwnAutostart('WinPanel');
       RemoveOwnAutostart('WirelessBattery');
     end;
   end;
@@ -118,5 +118,5 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
-    RemoveOwnAutostart('Battery Monitor');
+    RemoveOwnAutostart('WinPanel');
 end;

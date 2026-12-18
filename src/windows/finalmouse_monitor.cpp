@@ -13,7 +13,7 @@
 
 namespace {
 using std::wstring;
-constexpr wchar_t kClass[] = L"WirelessBatteryWnd", kTitle[] = L"Battery Monitor";
+constexpr wchar_t kClass[] = L"WinPanelWnd", kTitle[] = L"WinPanel";
 constexpr wchar_t kSettings[] = L"Software\\WirelessBattery";
 constexpr wchar_t kRun[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr UINT kResult = WM_APP + 1, kClick = WM_APP + 2, kHover = WM_APP + 3, kTray = WM_APP + 4;
@@ -200,7 +200,7 @@ void ShowHistory(bool activate) {
         mouse_history::Close();
     if (!mouse_history::Publish(window, mouse, record, activate) && activate) {
         mouse_history::Close();
-        MessageBoxW(window, L"Could not open battery history. Keep the History folder beside BatteryMonitor.exe.",
+        MessageBoxW(window, L"Could not open battery history. Keep the History folder beside WinPanel.exe.",
                     kTitle, MB_ICONWARNING);
     }
 }
@@ -424,7 +424,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
     HANDLE instance = CreateMutexW(nullptr, FALSE, L"Local\\WirelessBatteryTray");
     if (!instance) return 1;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(nullptr, L"A battery monitor is already running. Exit it from the taskbar before opening another copy.",
+        MessageBoxW(nullptr, L"WinPanel or an earlier monitor is already running. Exit it from the taskbar before opening another copy.",
                     kTitle, MB_OK | MB_ICONINFORMATION);
         CloseHandle(instance);
         return 0;

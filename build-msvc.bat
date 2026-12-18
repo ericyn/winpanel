@@ -1,5 +1,5 @@
 @echo off
-rem Builds BatteryMonitor.exe with Microsoft Visual C++ (PR #632). Same sources and libraries as build.bat.
+rem Builds WinPanel.exe with Microsoft Visual C++ (PR #632). Same sources and libraries as build.bat.
 rem Run it from any prompt: it finds Visual Studio or the Build Tools (2019 or newer, C++ x64 tools) itself.
 rem Usage: build-msvc.bat [version]
 setlocal enabledelayedexpansion
@@ -35,6 +35,6 @@ link.exe /nologo /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup /OPT:REF ^
     build_msvc\*.obj build_msvc\app.res ^
     hid.lib setupapi.lib ole32.lib oleaut32.lib comctl32.lib gdi32.lib user32.lib shell32.lib advapi32.lib ^
     dwmapi.lib ^
-    /OUT:BatteryMonitor.exe || exit /b 1
-dotnet publish src\windows\History\BatteryMonitor.History.csproj -c Release -p:Version=%APP_VERSION% -o History || exit /b 1
-echo Built BatteryMonitor.exe and History with MSVC
+    /OUT:WinPanel.exe || exit /b 1
+dotnet publish src\windows\History\WinPanel.History.csproj -c Release -p:Version=%APP_VERSION% -o History || exit /b 1
+echo Built WinPanel.exe and History with MSVC

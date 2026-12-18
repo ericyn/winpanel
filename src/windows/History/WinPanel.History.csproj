@@ -18,14 +18,14 @@
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
     <Nullable>enable</Nullable>
-    <ApplicationIcon>..\..\..\res\battery-monitor.ico</ApplicationIcon>
-    <Product>Battery Monitor</Product>
-    <Company>Battery Monitor contributors</Company>
-    <AssemblyTitle>Battery Monitor History</AssemblyTitle>
-    <Description>Battery Monitor History</Description>
+    <ApplicationIcon>..\..\..\res\winpanel.ico</ApplicationIcon>
+    <Product>WinPanel</Product>
+    <Company>WinPanel contributors</Company>
+    <AssemblyTitle>WinPanel History</AssemblyTitle>
+    <Description>WinPanel History</Description>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="..\..\..\res\battery-monitor.ico" Link="battery-monitor.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\res\winpanel.ico" Link="winpanel.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\res\footer.svg" Link="footer.svg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\res\slxm-label.svg" Link="slxm-label.svg" CopyToOutputDirectory="PreserveNewest" />
     <!-- The self-contained WinUI component supplies its own runtime dependencies. -->

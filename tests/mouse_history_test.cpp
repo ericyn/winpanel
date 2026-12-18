@@ -33,7 +33,7 @@ int main() {
     Memory();
     for (int i = 0; i < 2; ++i) {
         auto& c = history::channel;
-        assert(c.Launch(L"..\\History\\BatteryMonitor.History.exe", L"--test-watch"));
+        assert(c.Launch(L"..\\History\\WinPanel.History.exe", L"--test-watch"));
         assert(history::Publish(owner, d, true, true));
         assert(WaitForSingleObject(c.peer, 12000) == WAIT_OBJECT_0);
         DWORD status{};

@@ -10,12 +10,12 @@ TESTS := alert_rules history_model runtime_estimate strip_place finalmouse_drive
 BINS := $(addprefix build/,$(addsuffix _test.exe,$(TESTS)))
 
 .PHONY: all history test test-ui FORCE
-all: BatteryMonitor.exe history
+all: WinPanel.exe history
 
 history:
-	dotnet publish src/windows/History/BatteryMonitor.History.csproj -c Release -p:Version=$(VERSION) -o History
+	dotnet publish src/windows/History/WinPanel.History.csproj -c Release -p:Version=$(VERSION) -o History
 
-BatteryMonitor.exe: $(OBJ) build/mouse_res.o
+WinPanel.exe: $(OBJ) build/mouse_res.o
 	$(CXX) -municode -mwindows -static -s -Wl,--gc-sections $^ -o $@ $(LIBS)
 
 build/%.o: src/%.cpp
@@ -27,7 +27,7 @@ build/%.o: src/%.cpp
 build/version.h: scripts/generate-version.ps1 FORCE
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File $< -Version "$(VERSION)"
 
-build/mouse_res.o: res/app.rc res/app.manifest res/battery-monitor.ico build/version.h
+build/mouse_res.o: res/app.rc res/app.manifest res/winpanel.ico build/version.h
 	$(WINDRES) -i $< -o $@ --include-dir res --include-dir build
 
 build/finalmouse_driver_test.exe: src/drivers/finalmouse.cpp
@@ -43,5 +43,5 @@ test-ui: all
 	$(CXX) $(CXXFLAGS) -DUNICODE -D_UNICODE -static tests/mouse_history_test.cpp build/battery_history.o build/mouse_res.o -o build/mouse_history_test.exe
 	$(CXX) $(CXXFLAGS) -DUNICODE -D_UNICODE -static tests/taskbar_test.cpp build/mouse_res.o -o build/taskbar_test.exe $(LIBS)
 	./build/taskbar_test.exe
-	./History/BatteryMonitor.History.exe --test
+	./History/WinPanel.History.exe --test
 	./build/mouse_history_test.exe

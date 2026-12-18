@@ -52,20 +52,20 @@ jobs:
       - name: Test Setup on the disposable Windows runner
         shell: pwsh
         run: |
-          $destination = Join-Path $env:RUNNER_TEMP 'Battery Monitor'
-          $installer = ".\dist\BatteryMonitor-Setup-$env:VERSION.exe"
+          $destination = Join-Path $env:RUNNER_TEMP 'WinPanel'
+          $installer = ".\dist\WinPanel-Setup-$env:VERSION.exe"
           $argsSetup = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /NOICONS /TASKS="" /DIR="' + $destination + '"'
           $setup = Start-Process $installer -ArgumentList $argsSetup -Wait -PassThru
           if ($setup.ExitCode) { throw "Installation failed: $($setup.ExitCode)" }
-          $monitor = Get-Item "$destination\BatteryMonitor.exe"
+          $monitor = Get-Item "$destination\WinPanel.exe"
           if ($monitor.VersionInfo.ProductVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
-          $test = Start-Process "$destination\History\BatteryMonitor.History.exe" -ArgumentList '--test' -PassThru
+          $test = Start-Process "$destination\History\WinPanel.History.exe" -ArgumentList '--test' -PassThru
           if (!$test.WaitForExit(30000)) { $test.Kill(); throw 'Installed viewer timed out' }
           if ($test.ExitCode) { throw "Installed viewer failed: $($test.ExitCode)" }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: BatteryMonitor
+          name: WinPanel
           path: dist/*
           if-no-files-found: error
           compression-level: 0
@@ -79,7 +79,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: BatteryMonitor
+          name: WinPanel
           path: dist
       - name: Publish verified Windows downloads
         env:
@@ -89,19 +89,19 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           sha256sum --check SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Battery Monitor $version" \
+            --title "WinPanel $version" \
             --notes "For Windows 11 x64 and Finalmouse UltralightX or Starlight X receivers.
 
-          **Recommended** — Download and run **BatteryMonitor-Setup-$version.exe**.
-          **Portable** — Extract **BatteryMonitor-$version-portable.zip** and keep the History folder beside BatteryMonitor.exe.
+          **Recommended** — Download and run **WinPanel-Setup-$version.exe**.
+          **Portable** — Extract **WinPanel-$version-portable.zip** and keep the History folder beside WinPanel.exe.
 
-          Both include a compact .NET runtime and WinUI 3 for offline use. To update, close Battery Monitor and run Setup, or extract the portable ZIP into a new folder. Your saved readings and settings carry over.
+          Both include .NET and WinUI 3 for offline use. If you installed a version before 1.2.0, exit it and remove that installation from Windows Settings first. Setup leaves your saved readings and preferences in place. Select the same sign-in option when installing WinPanel.
 
-          **UltralightX** — Hover for wireless signal, DPI and polling rate. Right-click to change DPI, polling rate or Motion Sync, or open XPanel. Automatic checks are read-only.
+          **Mouse controls** — Hover for wireless signal, DPI and polling rate. Right-click to change DPI on either mouse. UltralightX also supports changing polling rate and Motion Sync. Automatic checks are read-only.
 
           **Battery history** — Click the percentage for the WinUI 3 history view. Compare the live level with the last saved reading, check time left and view 24 hours, 7 days or 30 days of history. Expand Device information for voltage, discharge rate and supported receiver details.
 
           [Features and usage](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)
 
           These builds are unsigned. SHA256SUMS.txt contains checksums for both downloads." \
-            "BatteryMonitor-Setup-$version.exe" "BatteryMonitor-$version-portable.zip" SHA256SUMS.txt
+            "WinPanel-Setup-$version.exe" "WinPanel-$version-portable.zip" SHA256SUMS.txt

@@ -1,6 +1,7 @@
-Battery Monitor for Windows includes code from the following project.
-Copyright (C) 2026 contributors to the Wireless Device Battery Monitor project
-https://github.com/krisgfx9/Wireless-Device-Battery-Monitor
+WinPanel includes code from BatteryHub by krisgfx9 and contributors.
+Copyright (C) 2026 BatteryHub contributors
+Original source at the fork point:
+https://github.com/ericyn/winpanel/tree/2c90c5c0b35dce82df7c3b0258453d1f63767e13
 The GNU General Public License v3 is supplied alongside this notice.
 
 The battery history viewer includes the Microsoft .NET runtime and Windows

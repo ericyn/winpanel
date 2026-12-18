@@ -3,7 +3,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace BatteryMonitor;
+namespace WinPanel;
 
 internal readonly record struct Reading(long Time, int Level, bool Charging);
 internal sealed record DeviceInfo(int Millivolts, double Rate, int Dpi, int Hz, int MotionSync,

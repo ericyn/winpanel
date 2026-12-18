@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using Windows.Foundation;
 using Windows.Graphics;
 
-namespace BatteryMonitor;
+namespace WinPanel;
 
 public sealed partial class HistoryWindow : Window
 {
@@ -55,7 +55,7 @@ public sealed partial class HistoryWindow : Window
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         if (AppWindow.Presenter is OverlappedPresenter p)
             p.PreferredMinimumWidth = Math.Min(width, (int)(540 * scale));
-        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "battery-monitor.ico"));
+        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "winpanel.ico"));
     }
 
     internal void BringForward()
@@ -238,7 +238,7 @@ public sealed partial class HistoryWindow : Window
             if (GetModuleHandleW(System.IO.Path.Combine(AppContext.BaseDirectory, name)) == 0)
                 throw new InvalidOperationException($"Expected app-local {name}");
         }
-        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || Title != "Battery Monitor" ||
+        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || Title != "WinPanel" ||
             SystemBackdrop is not MicaBackdrop || Content is not FrameworkElement root)
             throw new InvalidOperationException("Integrated title bar");
         if (Period.SelectedIndex != 1 || Period.Items.Count != 3 || Clear.Flyout != Confirmation ||

@@ -1,5 +1,5 @@
 @echo off
-rem Builds BatteryMonitor.exe with MinGW-w64 (g++ and windres on PATH).
+rem Builds WinPanel.exe with MinGW-w64 (g++ and windres on PATH).
 rem The WinUI history viewer requires the .NET 10 SDK.
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
@@ -11,7 +11,7 @@ windres -i res\app.rc -o build\mouse_res.o --include-dir res --include-dir build
 g++ -std=c++17 -Os -municode -mwindows -static -s -ffunction-sections -fdata-sections -Wl,--gc-sections ^
     -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -Wall -Wno-missing-field-initializers ^
     src\windows\finalmouse_monitor.cpp src\drivers\finalmouse.cpp src\hid.cpp src\battery_history.cpp src\widget.cpp ^
-    build\mouse_res.o -o BatteryMonitor.exe ^
+    build\mouse_res.o -o WinPanel.exe ^
     -lhid -lsetupapi -lole32 -loleaut32 -lcomctl32 -lgdi32 -ldwmapi || exit /b 1
-dotnet publish src\windows\History\BatteryMonitor.History.csproj -c Release -p:Version=%APP_VERSION% -o History || exit /b 1
-echo Built BatteryMonitor.exe and History
+dotnet publish src\windows\History\WinPanel.History.csproj -c Release -p:Version=%APP_VERSION% -o History || exit /b 1
+echo Built WinPanel.exe and History

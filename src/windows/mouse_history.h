@@ -39,7 +39,7 @@ inline void Close() {
 inline bool Publish(HWND owner, const DeviceStatus& d, bool record, bool activate) {
     if (!Open()) {
         if (!activate) return true;
-        if (!channel.Launch(L"History\\BatteryMonitor.History.exe", L"--watch")) {
+        if (!channel.Launch(L"History\\WinPanel.History.exe", L"--watch")) {
             channel.Reset();
             return false;
         }

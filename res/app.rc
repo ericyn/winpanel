@@ -1,7 +1,7 @@
 #include <winver.h>
 #include "../build/version.h"
 
-1 ICON "battery-monitor.ico"
+1 ICON "winpanel.ico"
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
@@ -14,14 +14,14 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "Battery Monitor contributors"
-      VALUE "FileDescription", "Battery Monitor"
-      VALUE "InternalName", "BatteryMonitor"
-      VALUE "LegalCopyright", "Copyright (C) 2026 Battery Monitor contributors"
-      VALUE "ProductName", "Battery Monitor"
+      VALUE "CompanyName", "WinPanel contributors"
+      VALUE "FileDescription", "WinPanel"
+      VALUE "InternalName", "WinPanel"
+      VALUE "LegalCopyright", "Copyright (C) 2026 WinPanel contributors"
+      VALUE "ProductName", "WinPanel"
       VALUE "FileVersion", WB_VERSION_STRING
       VALUE "ProductVersion", WB_VERSION_STRING
-      VALUE "OriginalFilename", "BatteryMonitor.exe"
+      VALUE "OriginalFilename", "WinPanel.exe"
     END
   END
   BLOCK "VarFileInfo"

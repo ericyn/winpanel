@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml;
 using System;
 
-namespace BatteryMonitor;
+namespace WinPanel;
 
 public partial class App : Application
 {
