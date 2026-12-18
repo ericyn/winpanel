@@ -7,7 +7,13 @@ A native Windows 11 battery monitor for your Finalmouse. The taskbar icon shows 
 - **Taskbar** — The meter uses C++ and Win32 with a standard Windows right-click menu. Hover to see a 24-hour chart with acrylic blur where supported. If you turn off transparency in Windows, the panel uses a solid background.
 - **Battery history** — Click the meter to open a WinUI 3 window with a Mica backdrop and an integrated title bar. The buttons and time range drop-down are native WinUI controls that follow your Windows light or dark theme.
 
-To keep memory use low, the app loads .NET and WinUI in a separate process only when you open history. Closing the window releases that memory while the taskbar app keeps checking your mouse.
+## Memory usage and installer size
+
+The [v1.0.4 Windows x64 installer](https://github.com/ericyn/battery-monitor/releases/download/v1.0.4/BatteryMonitor-Setup-1.0.4.exe) is **21.63 MB** (21,631,099 bytes), including .NET and WinUI for offline installation.
+
+On a Windows 11 PC with a Finalmouse UltralightX connected via its 2.4 GHz receiver, Task Manager showed **1.5 MB** for the taskbar monitor after a battery check. We measured its private working set twice per second during two background tests lasting 75 and 62 seconds. The highest reading was **2.1 MB**.
+
+Opening **Battery history** started a separate WinUI process that used **39.5 MB** in Task Manager. That process exits when you close the window. Memory use can vary by PC and workload.
 
 ## Getting started
 
