@@ -2,12 +2,16 @@
 
 **A native Windows 11 companion for Finalmouse.** Check your mouse battery from the taskbar, see how long a charge might last, and change DPI without opening a browser.
 
-[Download WinPanel 1.2.0 for Windows x64](https://github.com/ericyn/winpanel/releases/download/v1.2.0/WinPanel-Setup-1.2.0.exe) · [Portable ZIP](https://github.com/ericyn/winpanel/releases/download/v1.2.0/WinPanel-1.2.0-portable.zip) · [Release notes](https://github.com/ericyn/winpanel/releases/tag/v1.2.0) · [SHA-256 checksums](https://github.com/ericyn/winpanel/releases/download/v1.2.0/SHA256SUMS.txt)
+[Download WinPanel 1.2.1 for Windows x64](https://github.com/ericyn/winpanel/releases/download/v1.2.1/WinPanel-Setup-1.2.1.exe) · [Portable ZIP](https://github.com/ericyn/winpanel/releases/download/v1.2.1/WinPanel-1.2.1-portable.zip) · [Release notes](https://github.com/ericyn/winpanel/releases/tag/v1.2.1) · [SHA-256 checksums](https://github.com/ericyn/winpanel/releases/download/v1.2.1/SHA256SUMS.txt)
+
+## What's new in 1.2.1
+
+The Windows logo and mouse symbols now sit beneath the footer links in battery history. They stay visible when **Device information** is collapsed.
 
 ## What's new in 1.2.0
 
 - **Starlight X controls.** Change DPI on the active profile. WinPanel checks the profile and current DPI before sending a change, then reads the result back.
-- **Starlight X details.** Hover for signal strength, DPI and polling rate. Expand **Device information** for sensor settings, firmware versions and an illustration of the SLXM hardware label.
+- **Starlight X details.** Hover for signal strength, DPI and polling rate. Expand **Device information** for sensor settings and firmware versions. The hardware symbols illustrate the label on the SLXM mouse.
 - **Sleep handling.** When the SLX receiver repeats a cached reading, WinPanel dims the last battery level, hides stale signal strength and skips recording a duplicate.
 - **New name, same data.** WinPanel uses your existing history and preferences. You can keep your readings without importing or converting files.
 
@@ -19,7 +23,7 @@ Use Windows 11 x64 and one supported Finalmouse 2.4 GHz USB receiver. Plug in th
 
 | Download | How to use it |
 | --- | --- |
-| Installer | Run `WinPanel-Setup-1.2.0.exe`. Setup adds a Start menu shortcut and an entry in Installed apps. |
+| Installer | Run `WinPanel-Setup-1.2.1.exe`. Setup adds a Start menu shortcut and an entry in Installed apps. |
 | Portable ZIP | Extract the entire ZIP into a new folder and run `WinPanel.exe`. Keep the `History` folder beside it. Disable startup in the old portable copy before moving. |
 
 Both downloads include .NET 10 and the Windows App Runtime for offline use. The builds are unsigned. Compare the SHA-256 checksum of your download with the value in the release. Run only one copy at a time.
@@ -64,18 +68,18 @@ WinPanel keeps up to 30 days of history locally. Turn off **Record battery histo
 
 In a local Windows 11 x64 test of WinPanel 1.2.0 with the history viewer closed, the taskbar process averaged **1.35 MiB** of private working set and peaked at **1.38 MiB** across eight samples. The WinUI viewer uses additional memory only while open. Memory use varies by PC and workload.
 
-The local offline setup build was **21.70 MB**. The portable ZIP was **31.60 MB**. GitHub builds can differ slightly in size.
+The local 1.2.0 offline setup build was **21.70 MB**. The portable ZIP was **31.60 MB**. GitHub builds can differ slightly in size.
 
 ## Build and test
 
-Use Windows x64 with the .NET 10 SDK. The first build restores WinUI 3 from NuGet. Run `build.bat 1.2.0` with MinGW-w64 on PATH or `build-msvc.bat 1.2.0` with the Visual C++ desktop tools installed. Both produce `WinPanel.exe` and its companion `History` directory.
+Use Windows x64 with the .NET 10 SDK. The first build restores WinUI 3 from NuGet. Run `build.bat 1.2.1` with MinGW-w64 on PATH or `build-msvc.bat 1.2.1` with the Visual C++ desktop tools installed. Both produce `WinPanel.exe` and its companion `History` directory.
 
 In an MSYS2 MinGW64 or UCRT64 shell, run
 
 ```sh
-make -j4 VERSION=1.2.0
+make -j4 VERSION=1.2.1
 make test
-make test-ui VERSION=1.2.0
+make test-ui VERSION=1.2.1
 ```
 
 The tests use simulated HID replies, hidden windows and synthetic samples. See [Contributing](CONTRIBUTING.md) for the source layout, packaging and memory checks.
