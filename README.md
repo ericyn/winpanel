@@ -66,9 +66,9 @@ WinPanel keeps up to 30 days of history locally. Turn off **Record battery histo
 
 ## Memory and download size
 
-In a local Windows 11 x64 test of WinPanel 1.2.0 with the history viewer closed, the taskbar process averaged **1.35 MiB** of private working set and peaked at **1.38 MiB** across eight samples. The WinUI viewer uses additional memory only while open. Memory use varies by PC and workload.
+In a local Windows 11 x64 test of WinPanel 1.2.1, the taskbar process averaged **1.57 MiB** of private working set and peaked at **2.00 MiB** across 59 samples over 73 seconds. These figures exclude the separate WinUI history process, which was open during the test and exits when you close the window. Memory use varies by PC and workload.
 
-The local 1.2.0 offline setup build was **21.70 MB**. The portable ZIP was **31.60 MB**. GitHub builds can differ slightly in size.
+The [1.2.1 release](https://github.com/ericyn/winpanel/releases/tag/v1.2.1) includes a **21.81 MB** offline installer and a **32.66 MB** portable ZIP.
 
 ## Build and test
 

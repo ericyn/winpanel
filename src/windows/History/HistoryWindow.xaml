@@ -156,8 +156,9 @@
                     </Grid>
                 </Expander>
                 <StackPanel x:Name="Credits" Spacing="3" Margin="0,14,0,0" Padding="0,0,0,22">
-                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
-                               Text="WinPanel is an independent project with no affiliation to Finalmouse."/>
+                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center" TextWrapping="Wrap">
+                        <Run x:Name="AppVersion"/><Run Text=" · Independent project with no affiliation to Finalmouse."/>
+                    </TextBlock>
                     <TextBlock Style="{StaticResource Caption}" TextAlignment="Center">
                         Based on <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/tree/2c90c5c0b35dce82df7c3b0258453d1f63767e13">BatteryHub</Hyperlink> · © 2026 BatteryHub contributors
                     </TextBlock>

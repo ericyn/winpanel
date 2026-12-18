@@ -24,6 +24,7 @@ public sealed partial class HistoryWindow : Window
     public HistoryWindow()
     {
         InitializeComponent();
+        AppVersion.Text = $"{Title} {typeof(HistoryWindow).Assembly.GetName().Version!.ToString(3)}";
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
@@ -248,6 +249,10 @@ public sealed partial class HistoryWindow : Window
         var info = new DeviceInfo(4236, 2, 1600, 4000, 0, 10, -35, "8.0.3", "8.0.2", "8.0.1");
         var test = new Snapshot(256, 84, 0, 42, [new(now - 7800, 90, true), new(now - 7200, 90, false)], info);
         SetData(test);
+        if (!AppVersion.Text.StartsWith("WinPanel ") ||
+            !Version.TryParse(AppVersion.Text["WinPanel ".Length..], out var version) ||
+            version.Build < 0 || version.Revision >= 0)
+            throw new InvalidOperationException("Expected a three-part WinPanel version in the footer");
         if (Credits.Children.Last() != FooterMarks || !ReferenceEquals(Details.Content, InfoGrid) ||
             FooterMarks.Children.Count != 3 || FooterMarks.Children[0] is not Path ||
             !FooterMarks.Children.Contains(SlxLabel) || !FooterMarks.Children.Contains(BatterySymbols))
