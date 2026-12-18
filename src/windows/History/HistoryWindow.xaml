@@ -176,15 +176,9 @@
                         <Path Width="18" Height="18" VerticalAlignment="Top" Margin="0,4,0,0" Fill="#888888"
                               Data="M0,0H8.5V8.5H0Z M9.5,0H18V8.5H9.5Z M0,9.5H8.5V18H0Z M9.5,9.5H18V18H9.5Z"
                               AutomationProperties.Name="Windows 11" ToolTipService.ToolTip="Windows 11"/>
-                        <Image x:Name="SlxLabel" Width="104" Height="32" Visibility="Collapsed"
-                               AutomationProperties.Name="FCC, CE and crossed-out wheeled bin on the SLXM mouse"
-                               ToolTipService.ToolTip="Starlight X · SLXM hardware label">
-                            <Image.Source>
-                                <SvgImageSource UriSource="ms-appx:///slxm-label.svg"/>
-                            </Image.Source>
-                        </Image>
-                        <Image x:Name="BatterySymbols" Width="144" Height="24"
-                               IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                        <Image x:Name="HardwareMarks" Width="104" Height="32"
+                               AutomationProperties.Name="FCC, CE and crossed-out wheeled bin"
+                               ToolTipService.ToolTip="Mouse hardware markings">
                             <Image.Source>
                                 <SvgImageSource UriSource="ms-appx:///footer.svg"/>
                             </Image.Source>

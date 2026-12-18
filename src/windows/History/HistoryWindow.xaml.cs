@@ -71,9 +71,6 @@ public sealed partial class HistoryWindow : Window
         if (data?.Model != next.Model) Confirmation.Hide();
         data = next;
         Device.Text = next.Model == 0x100 ? "Finalmouse UltralightX" : "Finalmouse Starlight X";
-        // The receiver identifies the family, not a specific size. Show the SLXM label as a reference.
-        SlxLabel.Visibility = next.Model == 0x100 ? Visibility.Collapsed : Visibility.Visible;
-        BatterySymbols.Visibility = next.Model == 0x100 ? Visibility.Visible : Visibility.Collapsed;
         string state = (next.State & 3) switch {
             1 => "Charging", 2 => "Sleeping", 3 => "Receiver disconnected", _ => "2.4 GHz receiver"
         };
@@ -254,12 +251,14 @@ public sealed partial class HistoryWindow : Window
             version.Build < 0 || version.Revision >= 0)
             throw new InvalidOperationException("Expected a three-part WinPanel version in the footer");
         if (Credits.Children.Last() != FooterMarks || !ReferenceEquals(Details.Content, InfoGrid) ||
-            FooterMarks.Children.Count != 3 || FooterMarks.Children[0] is not Path ||
-            !FooterMarks.Children.Contains(SlxLabel) || !FooterMarks.Children.Contains(BatterySymbols))
+            FooterMarks.Children.Count != 2 || FooterMarks.Children[0] is not Path ||
+            FooterMarks.Children[1] != HardwareMarks ||
+            HardwareMarks.Source is not Microsoft.UI.Xaml.Media.Imaging.SvgImageSource svg ||
+            svg.UriSource.AbsoluteUri != "ms-appx:///footer.svg")
             throw new InvalidOperationException("Footer symbols must follow the credits outside device information");
         Details.IsExpanded = true;
         if (InfoGrid.ColumnDefinitions.Count != 3 || InfoGrid.RowDefinitions.Count != 4 ||
-            SlxLabel.Visibility != Visibility.Collapsed || BatterySymbols.Visibility != Visibility.Visible)
+            HardwareMarks.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Device information grid");
         for (int i = 0; i < infoFields.Length; i++) {
             if (Grid.GetRow(infoFields[i]) != i / 3 || Grid.GetColumn(infoFields[i]) != i % 3 ||
@@ -274,7 +273,7 @@ public sealed partial class HistoryWindow : Window
         foreach (int model in new[] { 0x300, 0x301 }) {
             SetData(test with { Model = model, Info = info with { Hz = 1000, LiftOffTenths = 7, Usb = "1.2.10" } });
             if (Device.Text != "Finalmouse Starlight X" || infoFields.Any(f => f.Visibility != Visibility.Visible) ||
-                SlxLabel.Visibility != Visibility.Visible || BatterySymbols.Visibility != Visibility.Collapsed ||
+                HardwareMarks.Visibility != Visibility.Visible ||
                 infoValues[4].Text != "1000 Hz" || infoValues[6].Text != $"{0.7:0.#} mm" ||
                 infoValues[11].Text != "1.2.10")
                 throw new InvalidOperationException("Starlight X details");

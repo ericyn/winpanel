@@ -28,13 +28,13 @@ Microsoft documents [private working set and commit](https://learn.microsoft.com
 Use a clean checkout, the latest serviced .NET 10 SDK, MinGW-w64 and Inno Setup 6 or 7. For example, from PowerShell with the compiler on PATH, run
 
 ```powershell
-.\build.bat 1.2.2
-.\installer\build-installer.ps1 -Version 1.2.2
-.\tests\check-release.ps1 -Version 1.2.2
+.\build.bat 1.2.3
+.\installer\build-installer.ps1 -Version 1.2.3
+.\tests\check-release.ps1 -Version 1.2.3
 ```
 
 The package script stages both downloads together. Its optional `-SignCommand` accepts a local Authenticode signing command with a literal `$f` file placeholder. Signing keys stay off the build runner.
 
 Publish into a clean `History` folder. The viewer references the WinUI component and uses generated C#/WinRT bindings so the .NET linker can remove unused code. Linker warnings fail the build. The release test checks the 24 MB installer budget and verifies that the extracted viewer loads its own .NET and Windows App SDK libraries. Keep the bundled runtimes up to date when publishing new versions.
 
-Pushes to main and pull requests build test artifacts and run Setup on a disposable Windows runner. Pushing a version tag such as `v1.2.2` publishes both downloads and their SHA-256 checksums to GitHub Releases after the checks pass.
+Pushes to main and pull requests build test artifacts and run Setup on a disposable Windows runner. Pushing a version tag such as `v1.2.3` publishes both downloads and their SHA-256 checksums to GitHub Releases after the checks pass.

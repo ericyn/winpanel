@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinPanel VERSION 1.2.2 LANGUAGES CXX RC)
+project(WinPanel VERSION 1.2.3 LANGUAGES CXX RC)
 if(NOT WIN32)
     message(FATAL_ERROR "WinPanel requires Windows.")
 endif()

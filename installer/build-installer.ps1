@@ -11,7 +11,7 @@ Set-Location $root
 
 $required = @(
     'WinPanel.History.exe', 'WinPanel.History.dll', 'WinPanel.History.pri',
-    'WinPanel.History.runtimeconfig.json', 'App.xbf', 'HistoryWindow.xbf', 'winpanel.ico', 'footer.svg', 'slxm-label.svg',
+    'WinPanel.History.runtimeconfig.json', 'App.xbf', 'HistoryWindow.xbf', 'winpanel.ico', 'footer.svg',
     'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll',
     'Microsoft.WindowsAppRuntime.dll', 'Microsoft.ui.xaml.dll', 'Microsoft.UI.Xaml.Controls.pri',
     'Licenses\dotnet\LICENSE.TXT', 'Licenses\dotnet\THIRD-PARTY-NOTICES.TXT',
@@ -27,7 +27,7 @@ if ('Microsoft.NETCore.App' -notin $config.runtimeOptions.includedFrameworks.nam
 if ($config.runtimeOptions.configProperties.'System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported' -ne $false) {
     throw 'Rebuild History with generated WinRT bindings before packaging.'
 }
-foreach ($file in 'DirectML.dll', 'onnxruntime.dll', 'Microsoft.Windows.Widgets.dll') {
+foreach ($file in 'slxm-label.svg', 'DirectML.dll', 'onnxruntime.dll', 'Microsoft.Windows.Widgets.dll') {
     if (Test-Path -LiteralPath "History\$file") {
         throw "Found stale runtime file History\$file. Publish into a clean History directory."
     }
