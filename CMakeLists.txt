@@ -1,37 +1,22 @@
-cmake_minimum_required(VERSION 3.16)
-
-project(WirelessDeviceBatteryMonitor
-    VERSION 1.0.0
-    DESCRIPTION "Battery monitor for wireless devices"
-    LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-
-option(WB_BUILD_LINUX "Build the Linux GTK4 port" ON)
-option(WB_BUILD_TESTS "Build the test suite" ON)
-option(WB_BUILD_WINDOWS "Build the Windows MinGW port" OFF)
-
-include(WBVersion)
-
-if(WB_BUILD_LINUX AND NOT WIN32)
-    add_subdirectory(src)
-    add_subdirectory(src/linux)
-    include(WBInstall)
+cmake_minimum_required(VERSION 3.20)
+project(BatteryMonitor VERSION 1.0.0 LANGUAGES CXX RC)
+if(NOT WIN32)
+    message(FATAL_ERROR "Battery Monitor requires Windows.")
 endif()
-
-if(WB_BUILD_WINDOWS)
-    add_subdirectory(src/windows)
+include(cmake/WBVersion.cmake)
+find_program(DOTNET dotnet REQUIRED)
+add_executable(BatteryMonitor WIN32 src/windows/finalmouse_monitor.cpp
+    src/drivers/finalmouse.cpp src/hid.cpp src/battery_history.cpp src/widget.cpp res/app.rc)
+target_compile_features(BatteryMonitor PRIVATE cxx_std_17)
+target_include_directories(BatteryMonitor PRIVATE res build)
+target_compile_definitions(BatteryMonitor PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(BatteryMonitor PRIVATE hid setupapi ole32 oleaut32 comctl32 gdi32 dwmapi)
+if(MINGW)
+    target_link_options(BatteryMonitor PRIVATE -municode -static -s -Wl,--gc-sections)
+elseif(MSVC)
+    target_compile_options(BatteryMonitor PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
 endif()
-
-if(WB_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(tests)
-endif()
-
-if(WB_BUILD_LINUX AND NOT WIN32)
-    include(WBPackaging)
-endif()
+add_custom_target(History ALL
+    COMMAND "${DOTNET}" publish "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/History/BatteryMonitor.History.csproj"
+            -c Release -o "$<TARGET_FILE_DIR:BatteryMonitor>/History"
+    VERBATIM)

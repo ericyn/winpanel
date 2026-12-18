@@ -24,6 +24,19 @@ struct Sample {
     bool charging = false;
 };
 
+// A single-device series needs no copy of the device key on each reading.
+struct Reading {
+    int64_t timestamp;
+    int percent;
+    bool charging;
+
+    explicit Reading(const Sample& s) : timestamp(s.timestamp), percent(s.percent), charging(s.charging) {}
+};
+
+inline constexpr auto ByTimestamp = [](const auto& a, const auto& b) {
+    return a.timestamp < b.timestamp;
+};
+
 inline bool Valid(const Sample& s) {
     return !s.key.empty() && s.key.size() <= kMaxKeyChars &&
            s.key.find(L'\0') == std::wstring::npos &&
@@ -178,14 +191,14 @@ public:
         return out;
     }
 
-    std::vector<Sample> For(const std::wstring& key, int64_t since, int64_t now) const {
-        std::vector<Sample> out;
+    template<class T = Sample>
+    std::vector<T> For(const std::wstring& key, int64_t since, int64_t now) const {
+        std::vector<T> out;
         for (const auto& s : samples)
-            if (s.key == key && s.timestamp >= since && s.timestamp <= now)
-                out.push_back(s);
-        std::stable_sort(out.begin(), out.end(), [](const Sample& a, const Sample& b) {
-            return a.timestamp < b.timestamp;
-        });
+            if (s.timestamp >= since && s.timestamp <= now && s.key == key)
+                out.emplace_back(s);
+        if (!std::is_sorted(out.begin(), out.end(), ByTimestamp))
+            std::stable_sort(out.begin(), out.end(), ByTimestamp);
         return out;
     }
 

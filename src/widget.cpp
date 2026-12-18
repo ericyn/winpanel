@@ -3,13 +3,8 @@
 #include <cctype>
 #include <cstdlib>
 #include <iterator>
-#include "myfinder_layout.h"
-#include "../native/composition_surface.h"
-#include "../native/finder_order_guard.h"
-
-#include "i18n.h"
-#include "icon_image.h"
-
+#include <dwmapi.h>
+#include <cstdint>
 #include <uiautomation.h>
 #include <algorithm>
 #include <climits>
@@ -31,7 +26,6 @@ bool g_background;  // opaque rounded plate behind the text, for transparent / r
 bool g_showPercentSign = true;  // '%' after numeric levels (menu option, PR #1386)
 widget::Style g_style = widget::Style::Icon;  // icon + %, compact (icon above %, PR #525) or ring (PR #110)
 bool g_animateCharging;  // charging icons fill green in a loop (menu option, PR #2463)
-bool g_connectionIcons;  // wireless mark after 2.4 GHz devices' levels (menu option, PR #2277)
 bool g_vertical;    // the primary taskbar is docked left or right: one block per device, stacked (PR #321)
 bool g_makeRoom = true;  // step past other apps' widgets in the taskbar instead of covering them
 widget::VerticalPlace g_place = widget::VerticalPlace::Auto;  // where the column sits on such a taskbar (menu option)
@@ -51,7 +45,6 @@ int g_lastW = -1, g_lastDpi = 0, g_lastLeft = -1;
 // it). The drop is saved as WidgetAlong: where along the bar its centre sits (strip_place::AlongFraction), used on
 // every taskbar that shows the strip; it snaps to the nearest free spot there. Dropped on another monitor's
 // taskbar, the strip moves to that monitor (WidgetMonitor). The menu's position options clear WidgetAlong.
-int g_anchorLeft = -1;   // where the strip goes with no offset (taskbar client x), from the last Reposition
 bool g_pressed = false, g_dragging = false;
 POINT g_pressAt{};
 int g_grabDx = 0, g_grabDy = 0;
@@ -81,13 +74,6 @@ SIZE g_size{};
 SIZE g_paintedBarClient{};
 bool g_painted = false;
 HINSTANCE g_inst;
-// MyDockFinder host (experimental, PR #251): the strip is a separate composited popup that follows
-// the first MyFinder bar, left of its system indicators.
-bool g_myFinder = false;
-CompositionSurface g_composition;
-FinderOrderGuard g_orderGuard;
-bool g_compositionReady = false;
-ULONGLONG g_lastValidFinderPlacement = 0;
 
 // Copies of the strip on secondary-monitor taskbars (Shell_SecondaryTrayWnd), so the levels stay visible
 // while a game runs fullscreen on the main screen. Same drawing, same click and tooltip; each one sits
@@ -112,126 +98,7 @@ HWND g_dpiBar;  // while a mirror is painted or placed, Px() uses its taskbar's 
 const wchar_t* kClass = L"WirelessBatteryWidget";
 const wchar_t* kBridgeClass = L"Windows.UI.Composition.DesktopWindowContentBridge";
 
-// Ask MyFinder to render its own bar, excluding our separate popup. No desktop pixels, files or
-// network are involved. Keep the potentially blocking PrintWindow call off our UI thread.
-SRWLOCK g_finderLock = SRWLOCK_INIT;
-HWND g_finderHost = nullptr, g_finderResultHost = nullptr;
-RECT g_finderRect{};
-int g_finderEdge = -1;
-myfinder::Foreground g_finderForeground = myfinder::Foreground::Unknown;
-ULONGLONG g_finderUpdated = 0;
-HANDLE g_finderWake = nullptr;
-bool FinderAboveStrip() {
-    for (HWND window = GetWindow(g_wnd, GW_HWNDPREV); window; window = GetWindow(window, GW_HWNDPREV))
-        if (window == g_taskbar) return true;
-    return false;
-}
-
-HWINEVENTHOOK g_finderOrderHook = nullptr, g_finderForegroundHook = nullptr;
-bool g_finderOrderQueued = false;
-
-void CALLBACK FinderOrderEvent(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
-    if (!g_myFinder || !g_wnd || !g_taskbar || g_finderOrderQueued || !FinderAboveStrip()) return;
-    g_finderOrderQueued = true;
-    HWND above = GetWindow(g_taskbar, GW_HWNDPREV);
-    const bool top = (GetWindowLongPtrW(g_taskbar, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-    if (!above || ((GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) != top)
-        above = top ? HWND_TOPMOST : HWND_TOP;
-    SetWindowPos(g_wnd, above, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING);
-    g_finderOrderQueued = false;
-}
-
-DWORD WINAPI FinderLayoutThread(LPVOID) {
-    DWORD interval = 350;
-    ULONGLONG activeUntil = 0;
-    for (;;) {
-        WaitForSingleObject(g_finderWake, interval);
-        interval = 350;
-        AcquireSRWLockShared(&g_finderLock);
-        HWND host = g_finderHost;
-        ReleaseSRWLockShared(&g_finderLock);
-        if (!host || !IsWindow(host) || !IsWindowVisible(host)) continue;
-        RECT rect{};
-        if (!GetWindowRect(host, &rect)) continue;
-        POINT cursor{};
-        const auto now = GetTickCount64();
-        if (GetCursorPos(&cursor) && PtInRect(&rect, cursor)) activeUntil = now + 1000;
-        if (now < activeUntil) interval = 100;
-        int w = rect.right - rect.left, h = rect.bottom - rect.top;
-        if (w < 8 || w > 16384 || h < 4 || h > 256) continue;
-        int edge = -1;
-        auto foreground = myfinder::Foreground::Unknown;
-        HDC screen = GetDC(nullptr), mem = CreateCompatibleDC(screen);
-        BITMAPINFO info{};
-        info.bmiHeader = { sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB };
-        void* bits = nullptr;
-        HBITMAP bitmap = mem ? CreateDIBSection(mem, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
-        if (bitmap && bits) {
-            HGDIOBJ old = SelectObject(mem, bitmap);
-            memset(bits, 0, (size_t)w * h * 4);
-            if (PrintWindow(host, mem, 2 /* PW_RENDERFULLCONTENT */)) {
-                GdiFlush();
-                edge = myfinder::GroupLeft(static_cast<const std::uint32_t*>(bits), w, h, std::max(24, h * 2));
-                foreground = myfinder::GlyphForeground(static_cast<const std::uint32_t*>(bits), w, h, edge);
-            }
-            SelectObject(mem, old);
-        }
-        if (bitmap) DeleteObject(bitmap);
-        if (mem) DeleteDC(mem);
-        if (screen) ReleaseDC(nullptr, screen);
-        AcquireSRWLockExclusive(&g_finderLock);
-        // A menu/transition can temporarily produce an empty or failed rendering.
-        // Keep the last good layout until its existing 3.5-second freshness limit;
-        // a failed sample must neither erase it immediately nor refresh its age.
-        if (g_finderHost == host && edge >= 0) {
-            g_finderResultHost = host;
-            g_finderRect = rect;
-            g_finderEdge = edge;
-            if (foreground != myfinder::Foreground::Unknown) g_finderForeground = foreground;
-            g_finderUpdated = GetTickCount64();
-        }
-        ReleaseSRWLockExclusive(&g_finderLock);
-    }
-}
-
-void WatchFinder(HWND host) {
-    AcquireSRWLockExclusive(&g_finderLock);
-    bool changed = host != g_finderHost;
-    g_finderHost = host;
-    if (changed) {
-        g_finderResultHost = nullptr;
-        g_finderEdge = -1;
-        g_finderForeground = myfinder::Foreground::Unknown;
-        g_finderUpdated = 0;
-    }
-    ReleaseSRWLockExclusive(&g_finderLock);
-    if (host && !g_finderWake) {
-        g_finderWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        HANDLE thread = g_finderWake ? CreateThread(nullptr, 0, FinderLayoutThread, nullptr, 0, nullptr) : nullptr;
-        if (thread) CloseHandle(thread);
-    }
-    if (changed && g_finderWake) SetEvent(g_finderWake);
-}
-
-int FinderEdge(HWND host, const RECT& rect) {
-    AcquireSRWLockShared(&g_finderLock);
-    int edge = g_finderResultHost == host && EqualRect(&rect, &g_finderRect) &&
-               (GetTickCount64() - g_finderUpdated < 3500 || IsWindowVisible(g_wnd)) ? g_finderEdge : -1;
-    ReleaseSRWLockShared(&g_finderLock);
-    return edge;
-}
-myfinder::Foreground FinderForeground(HWND host) {
-    AcquireSRWLockShared(&g_finderLock);
-    auto value = g_finderResultHost == host ? g_finderForeground : myfinder::Foreground::Unknown;
-    ReleaseSRWLockShared(&g_finderLock);
-    return value;
-}
-
 int Dpi() {
-    RECT finderRect{};  // MyFinder: scale with the bar height (24 px at 100%)
-    if (g_myFinder && g_taskbar && GetClientRect(g_taskbar, &finderRect) && finderRect.bottom > 0)
-        return MulDiv(std::clamp((int)finderRect.bottom, 8, 128), 96, 24);
     HWND bar = g_dpiBar ? g_dpiBar : g_taskbar;
     UINT d = bar ? GetDpiForWindow(bar) : 0;
     return d ? (int)d : 96;
@@ -308,7 +175,7 @@ void ReserveBottom(int reserve) {
 // UI Automation calls go to Explorer and wait for its UI thread, while our widget is a child window
 // of the taskbar, so Explorer in turn waits for our UI thread whenever it lays out or sends input to
 // the widget. Making those calls from our UI thread deadlocks both: Explorer is reported hung
-// ("Cross-process", waiting on BatteryHub.exe) and restarted, again and again. So the lookup
+// ("Cross-process", waiting on BatteryMonitor.exe) and restarted, again and again. So the lookup
 // runs on its own thread, which owns no windows, and the UI thread only reads the last rectangle.
 SRWLOCK g_wbLock = SRWLOCK_INIT;
 RECT g_wbRect{};             // last Widgets button rectangle (screen), empty when unknown
@@ -376,21 +243,35 @@ Span MeasureSpan(IUIAutomation* uia, HWND bar) {
     auto inBar = [&](const RECT& r) {
         return Hi(r, v) > Lo(r, v) && Lo(r, v) >= Lo(br, v) && Hi(r, v) <= Hi(br, v);
     };
-    if (IUIAutomationCondition* clock = StringCondition(uia, UIA_AutomationIdPropertyId, L"SystemTrayIcon")) {
+    IUIAutomationCacheRequest* req = nullptr;
+    bool cacheBounds = SUCCEEDED(uia->CreateCacheRequest(&req)) && req &&
+                       SUCCEEDED(req->AddProperty(UIA_BoundingRectanglePropertyId));
+    auto forEachRect = [&](IUIAutomationCondition* condition, auto visit) {
         IUIAutomationElementArray* all = nullptr;
         int n = 0;
-        if (SUCCEEDED(root->FindAll(TreeScope_Descendants, clock, &all)) && all && SUCCEEDED(all->get_Length(&n)))
-            for (int i = 0; i < n; i++) {  // leftmost of the clock area's buttons
-                IUIAutomationElement* el = nullptr;
-                RECT r{};
-                if (SUCCEEDED(all->GetElement(i, &el)) && el && SUCCEEDED(el->get_CurrentBoundingRectangle(&r)) && inBar(r)) {
-                    if (!s.hasClock || Lo(r, v) < s.clockLeft) s.clockLeft = Lo(r, v);
-                    if (!s.hasClock || r.right > s.clockRight) s.clockRight = r.right;
-                    s.hasClock = true;
-                }
-                if (el) el->Release();
-            }
+        bool cached = cacheBounds && SUCCEEDED(root->FindAllBuildCache(TreeScope_Descendants, condition, req, &all)) &&
+                      all && SUCCEEDED(all->get_Length(&n));
+        if (!cached) {
+            if (all) all->Release();
+            all = nullptr;
+            if (FAILED(root->FindAll(TreeScope_Descendants, condition, &all)) || !all || FAILED(all->get_Length(&n))) n = 0;
+        }
+        for (int i = 0; i < n; i++) {
+            IUIAutomationElement* el = nullptr;
+            RECT r{};
+            if (SUCCEEDED(all->GetElement(i, &el)) && el &&
+                ((cached && SUCCEEDED(el->get_CachedBoundingRectangle(&r))) || SUCCEEDED(el->get_CurrentBoundingRectangle(&r))) &&
+                inBar(r)) visit(r);
+            if (el) el->Release();
+        }
         if (all) all->Release();
+    };
+    if (IUIAutomationCondition* clock = StringCondition(uia, UIA_AutomationIdPropertyId, L"SystemTrayIcon")) {
+        forEachRect(clock, [&](const RECT& r) {
+            if (!s.hasClock || Lo(r, v) < s.clockLeft) s.clockLeft = Lo(r, v);
+            if (!s.hasClock || r.right > s.clockRight) s.clockRight = r.right;
+            s.hasClock = true;
+        });
         clock->Release();
     }
     if (IUIAutomationCondition* wbCond = StringCondition(uia, UIA_AutomationIdPropertyId, L"WidgetsButton")) {
@@ -405,36 +286,28 @@ Span MeasureSpan(IUIAutomation* uia, HWND bar) {
         wbCond->Release();
     }
     if (IUIAutomationCondition* task = StringCondition(uia, UIA_ClassNamePropertyId, L"Taskbar.TaskListButtonAutomationPeer")) {
-        IUIAutomationElementArray* all = nullptr;
-        int n = 0;
-        if (SUCCEEDED(root->FindAll(TreeScope_Descendants, task, &all)) && all && SUCCEEDED(all->get_Length(&n)))
-            for (int i = 0; i < n; i++) {
-                IUIAutomationElement* el = nullptr;
-                RECT r{};
-                if (SUCCEEDED(all->GetElement(i, &el)) && el && SUCCEEDED(el->get_CurrentBoundingRectangle(&r)) && inBar(r)) {
-                    if (!s.hasFirst || r.left < s.firstLeft) {
-                        s.firstLeft = r.left;
-                        s.hasFirst = true;
-                    }
-                    s.appsLo = s.hasApps ? std::min(s.appsLo, Lo(r, v)) : Lo(r, v);
-                    s.appsHi = s.hasApps ? std::max(s.appsHi, Hi(r, v)) : Hi(r, v);
-                    s.hasApps = true;
-                    if ((!s.hasClock || Hi(r, v) <= s.clockLeft) && (!s.hasWidgets || Hi(r, v) <= Lo(s.widgets, v)) &&
-                        (!s.hasTasks || Hi(r, v) > s.tasksRight)) {
-                        s.tasksRight = Hi(r, v);
-                        s.hasTasks = true;
-                    }
-                    if (s.rtl && !v && (!s.hasClock || r.left >= s.clockRight) &&
-                        (!s.hasWidgets || r.left >= s.widgets.right) && (!s.hasRtlTasks || r.left < s.rtlTasksLeft)) {
-                        s.rtlTasksLeft = r.left;
-                        s.hasRtlTasks = true;
-                    }
-                }
-                if (el) el->Release();
+        forEachRect(task, [&](const RECT& r) {
+            if (!s.hasFirst || r.left < s.firstLeft) {
+                s.firstLeft = r.left;
+                s.hasFirst = true;
             }
-        if (all) all->Release();
+            s.appsLo = s.hasApps ? std::min(s.appsLo, Lo(r, v)) : Lo(r, v);
+            s.appsHi = s.hasApps ? std::max(s.appsHi, Hi(r, v)) : Hi(r, v);
+            s.hasApps = true;
+            if ((!s.hasClock || Hi(r, v) <= s.clockLeft) && (!s.hasWidgets || Hi(r, v) <= Lo(s.widgets, v)) &&
+                (!s.hasTasks || Hi(r, v) > s.tasksRight)) {
+                s.tasksRight = Hi(r, v);
+                s.hasTasks = true;
+            }
+            if (s.rtl && !v && (!s.hasClock || r.left >= s.clockRight) &&
+                (!s.hasWidgets || r.left >= s.widgets.right) && (!s.hasRtlTasks || r.left < s.rtlTasksLeft)) {
+                s.rtlTasksLeft = r.left;
+                s.hasRtlTasks = true;
+            }
+        });
         task->Release();
     }
+    if (req) req->Release();
     if (IUIAutomationCondition* start = StringCondition(uia, UIA_AutomationIdPropertyId, L"StartButton")) {
         IUIAutomationElement* el = nullptr;
         RECT r{};
@@ -663,26 +536,10 @@ bool FarLeftX(HWND bar, int width, int& x) {
     return ok;
 }
 
-wchar_t Glyph(DeviceKind k, bool bluetooth) {
-    switch (k) {
-        case DeviceKind::Headset:  return 0xE7F6;  // Headphone
-        case DeviceKind::Mouse:    return 0xE962;  // Mouse
-        case DeviceKind::Keyboard: return 0xE765;  // KeyboardClassic
-        case DeviceKind::Gamepad:  return 0xE7FC;  // Game
-        case DeviceKind::Phone:    return 0xE8EA;  // CellPhone
-        case DeviceKind::Microphone: return 0xE720;  // Microphone
-        case DeviceKind::Speaker:  return 0xE7F5;  // Speakers
-        default:                   return bluetooth ? 0xE702 : 0xE772;  // Bluetooth / Devices
-    }
-}
-constexpr int kLowBuds = 15;                 // an earbud at or below this is drawn red
-wchar_t ItemGlyph(const WidgetItem& it) { return it.glyph ? it.glyph : Glyph(it.kind, it.bluetooth); }
+constexpr wchar_t kMouse = 0xE962;
 
 constexpr wchar_t kBolt = 0xE945;            // LightningBolt
 constexpr wchar_t kCheck = 0xE73E;           // CheckMark, in place of the bolt once fully charged
-constexpr wchar_t kWifi = 0xE701;            // Wifi: device on a 2.4 GHz receiver (PR #2277)
-constexpr wchar_t kBluetoothMark = 0xE702;   // Bluetooth: connection mark of a Bluetooth device
-constexpr wchar_t kUsbMark = 0xE88E;         // USB: connection mark of a device on its cable
 constexpr wchar_t kBatteryUnknown = 0xE996;  // shown when there is nothing to display
 
 // Creates a font, falling back when the preferred face is not installed (GDI would silently substitute).
@@ -801,48 +658,6 @@ struct Canvas {
     }
 };
 
-// Soft glow around a glyph, like a lit RGB device: the coverage mask padded by r pixels, box-blurred
-// twice and brightened so a thin icon outline still gives a visible glow.
-Mask Halo(const Mask& m, int r) {
-    Mask g;
-    g.w = m.w + 2 * r;
-    g.h = m.h + 2 * r;
-    std::vector<int> a((size_t)g.w * g.h, 0), tmp(a.size(), 0);
-    for (int y = 0; y < m.h; y++)
-        for (int x = 0; x < m.w; x++) a[(y + r) * g.w + x + r] = m.a[y * m.w + x];
-    int n = 2 * r + 1;
-    for (int pass = 0; pass < 2; pass++) {
-        for (int y = 0; y < g.h; y++)
-            for (int x = 0; x < g.w; x++) {
-                int s = 0;
-                for (int k = -r; k <= r; k++) if (x + k >= 0 && x + k < g.w) s += a[y * g.w + x + k];
-                tmp[y * g.w + x] = s / n;
-            }
-        for (int y = 0; y < g.h; y++)
-            for (int x = 0; x < g.w; x++) {
-                int s = 0;
-                for (int k = -r; k <= r; k++) if (y + k >= 0 && y + k < g.h) s += tmp[(y + k) * g.w + x];
-                a[y * g.w + x] = s / n;
-            }
-    }
-    g.a.resize(a.size());
-    for (size_t i = 0; i < a.size(); i++) g.a[i] = (BYTE)std::min(255, a[i] * 3);
-    return g;
-}
-
-// A device's own icon as a mask (its alpha) plus its colours; false when it has none or the file cannot be read.
-bool ImagePiece(const WidgetItem& it, int size, Mask& m, std::vector<DWORD>& rgba) {
-    if (it.iconFile.empty() || !icon_image::Load(it.iconFile, size, rgba)) return false;
-    m.w = m.h = size;
-    m.a.resize(rgba.size());
-    for (size_t i = 0; i < rgba.size(); i++) m.a[i] = (BYTE)(rgba[i] >> 24);
-    return true;
-}
-
-// One drawn piece of the strip. Normal pieces follow each other from left to right. A piece with an
-// `anchor` (index of an earlier piece) is a caption: drawn over that piece, `bx`/`by` from its top-left
-// corner, and taking no room of its own. Every level gets a thin bar under it; branded devices add a glow
-// behind the glyph.
 struct Piece {
     Mask m;
     Rgb color;
@@ -852,11 +667,8 @@ struct Piece {
     int bx = 0, by = 0;
     int barPct = -1;  // >= 0: thin level bar under the text
     Rgb barColor{};
-    Mask halo;        // glow drawn behind the glyph (branded devices)
-    int haloR = 0, haloAlpha = 0;
     int px = INT_MIN, py = 0;  // fixed top-left position (stacked and vertical layouts); INT_MIN = flow left to right
     bool charging = false;  // animated fill (PR #2463)
-    std::vector<DWORD> rgba;  // a device's own icon: its pixels (0xAARRGGBB, straight alpha); `m` holds their alpha
     int item = -1;    // index in g_items of the device this piece belongs to (finds the device under the mouse)
 };
 
@@ -888,161 +700,6 @@ void RingMasks(int w, int h, int d, double stroke, double fraction, Mask& track,
         }
 }
 
-// Earbud and charging case icons for the strip, drawn from SVG path data (24 x 24 view box) taken from
-// SVG Repo (svgrepo.com, "airpod" icons). Only absolute / relative M L H V C Z are needed.
-struct SvgPath { const char* d; bool evenOdd; };
-const SvgPath kBudIcon[] = {
-    { "M8.44868 7.31623C8.62333 6.79228 8.34017 6.22596 7.81623 6.05132C7.29228 5.87667 6.72596 6.15983 6.55132 6.68377"
-      "C6.15834 7.86271 6.15834 9.13729 6.55132 10.3162C6.72596 10.8402 7.29228 11.1233 7.81623 10.9487"
-      "C8.34017 10.774 8.62333 10.2077 8.44868 9.68377C8.19255 8.91537 8.19255 8.08463 8.44868 7.31623Z", false },
-    { "M10 1.41364C5.60944 1.41364 3.00002 4.67876 3 8.12657L3 8.81363C3 9.63731 3.22822 10.7535 3.47829 11.7668"
-      "C3.71454 12.7241 3.99547 13.6851 4.20017 14.3853L4.25179 14.562C4.68481 16.0458 6.04757 19.6526 6.57233 20.9428"
-      "C7.13504 22.3264 8.68364 22.974 10.0764 22.6314C11.751 22.2194 12.7892 20.4893 12.1281 18.8413"
-      "C11.763 17.9311 11.0079 15.923 10.4863 14.4234C10.6197 14.4288 10.7539 14.4315 10.8889 14.4315"
-      "C12.8588 14.4315 14.6852 13.8569 16.0882 12.8768C16.9121 13.4987 18.0733 13.6591 19.0991 13.0816L20.3443 12.3806"
-      "C21.3671 11.8048 22 10.7223 22 9.54854V6.38784C22 5.21412 21.3671 4.13158 20.3443 3.55578L19.0991 2.85473"
-      "C17.9528 2.20942 16.6373 2.48556 15.8124 3.29744C14.1944 2.15558 12.087 1.41364 10 1.41364Z"
-      "M17 8.95455C17 8.95305 17 8.95159 17 8.95017L17 5.24832C17.002 4.67619 17.6188 4.31654 18.1179 4.59754"
-      "L19.3632 5.29859C19.7566 5.52005 20 5.93641 20 6.38784V9.54854C20 9.99997 19.7566 10.4163 19.3632 10.6378"
-      "L18.1179 11.3388C17.618 11.6203 17 11.259 17 10.6853V8.95455Z"
-      "M15 5.2458V5.18677C13.6675 4.12647 11.7976 3.41364 10 3.41364C6.78133 3.41364 5.00001 5.71479 5 8.12657"
-      "L5 8.81364C5 9.36719 5.16871 10.2692 5.42004 11.2876C5.64555 12.2015 5.91498 13.1233 6.12083 13.8275"
-      "L6.1717 14.0016C6.57441 15.3816 7.90433 18.9092 8.42496 20.1894C8.56712 20.5389 9.04512 20.8255 9.59859 20.6893"
-      "C10.2206 20.5363 10.4326 19.9865 10.2719 19.5859C9.76838 18.3308 8.50607 14.9498 8.11549 13.6114"
-      "C7.88932 12.8363 8.57289 12.1248 9.33928 12.2791C9.83188 12.3782 10.3512 12.4315 10.8889 12.4315"
-      "C12.4237 12.4315 13.7983 11.9982 14.8293 11.3145L14.8341 11.2846C14.87 11.0547 14.9015 10.7407 14.9272 10.4018"
-      "C14.9782 9.72944 14.9996 9.05775 15 8.95302V5.25109C15 5.24933 15 5.24756 15 5.2458Z", true },
-};
-const SvgPath kCaseIcon[] = {
-    { "M15.1199 22.75H8.87988C4.84988 22.75 2.43988 21.96 1.99988 17.91C1.91988 17.33 1.87988 16.64 1.87988 15.75V8.25"
-      "C1.87988 7.39 1.91988 6.68 1.99988 6.08C2.45988 2.02 4.76988 1.25 8.88988 1.25H15.1399"
-      "C19.2599 1.25 21.5799 2.02 22.0199 6.1C22.1199 6.77 22.1399 7.53 22.1399 8.25V15.75"
-      "C22.1399 16.62 22.0999 17.31 22.0199 17.93C21.5599 21.98 19.2399 22.75 15.1199 22.75Z"
-      "M8.87988 2.75C4.62988 2.75 3.76988 3.67 3.47988 6.26C3.39988 6.81 3.36988 7.46 3.36988 8.25V15.75"
-      "C3.36988 16.57 3.40988 17.19 3.47988 17.72C3.76988 20.33 4.61988 21.25 8.87988 21.25H15.1199"
-      "C19.3699 21.25 20.2299 20.33 20.5199 17.75C20.5899 17.2 20.6299 16.55 20.6299 15.75V8.25"
-      "C20.6299 7.59 20.6199 6.89 20.5299 6.29C20.2399 3.67 19.3899 2.75 15.1299 2.75H8.87988Z", false },
-    { "M21.2299 9.67001H17.1299C16.7199 9.67001 16.3799 9.33001 16.3799 8.92001C16.3799 8.51001 16.7199 8.17001 17.1299 8.17001"
-      "H21.2299C21.6399 8.17001 21.9799 8.51001 21.9799 8.92001C21.9799 9.33001 21.6399 9.67001 21.2299 9.67001Z", false },
-    { "M6.87002 9.67001H2.77002C2.36002 9.67001 2.02002 9.33001 2.02002 8.92001C2.02002 8.51001 2.36002 8.17001 2.77002 8.17001"
-      "H6.87002C7.28002 8.17001 7.62002 8.51001 7.62002 8.92001C7.62002 9.33001 7.28002 9.67001 6.87002 9.67001Z", false },
-    { "M15.0801 11.72H8.92012C8.17012 11.72 7.45012 11.42 6.93012 10.88C6.41012 10.38 6.12012 9.67 6.12012 8.92"
-      "C6.12012 7.38 7.38012 6.12 8.92012 6.12H15.0701C15.8201 6.12 16.5401 6.43 17.0601 6.96"
-      "C17.5801 7.47 17.8801 8.17 17.8801 8.92C17.8801 10.46 16.6201 11.72 15.0801 11.72Z"
-      "M8.92012 7.62C8.20012 7.62 7.62012 8.2 7.62012 8.92C7.62012 9.27 7.75012 9.58999 7.99012 9.81999"
-      "C8.24012 10.08 8.57012 10.22 8.92012 10.22H15.0801C15.8001 10.22 16.3801 9.64 16.3801 8.92"
-      "C16.3801 8.58 16.2401 8.26 16.0001 8.02C15.7501 7.76 15.4201 7.62 15.0701 7.62H8.92012Z", false },
-};
-
-struct Edge { double x0, y0, x1, y1; };
-
-// Flattens SVG path data into straight edges (curves split into 16 segments).
-std::vector<Edge> FlattenSvg(const char* d) {
-    std::vector<Edge> e;
-    double x = 0, y = 0, sx = 0, sy = 0;
-    char cmd = 0;
-    const char* p = d;
-    auto num = [&](double& v) {
-        while (*p == ' ' || *p == ',') p++;
-        char* end = nullptr;
-        v = strtod(p, &end);
-        bool ok = end != p;
-        p = end;
-        return ok;
-    };
-    auto line = [&](double nx, double ny) { e.push_back({ x, y, nx, ny }); x = nx; y = ny; };
-    for (;;) {
-        while (*p == ' ' || *p == ',') p++;
-        if (!*p) break;
-        if (isalpha((unsigned char)*p)) cmd = *p++;
-        bool rel = islower((unsigned char)cmd) != 0;
-        double ox = rel ? x : 0, oy = rel ? y : 0;
-        double a[6];
-        switch (toupper((unsigned char)cmd)) {
-            case 'M':
-                if (!num(a[0]) || !num(a[1])) return e;
-                x = sx = ox + a[0]; y = sy = oy + a[1];
-                cmd = rel ? 'l' : 'L';  // further pairs are lines
-                break;
-            case 'L':
-                if (!num(a[0]) || !num(a[1])) return e;
-                line(ox + a[0], oy + a[1]);
-                break;
-            case 'H':
-                if (!num(a[0])) return e;
-                line(ox + a[0], y);
-                break;
-            case 'V':
-                if (!num(a[0])) return e;
-                line(x, oy + a[0]);
-                break;
-            case 'C': {
-                for (double& v : a) if (!num(v)) return e;
-                double x0 = x, y0 = y;
-                for (int i = 1; i <= 16; i++) {
-                    double t = i / 16.0, u = 1 - t;
-                    double bx = u * u * u * x0 + 3 * u * u * t * (ox + a[0]) + 3 * u * t * t * (ox + a[2]) + t * t * t * (ox + a[4]);
-                    double by = u * u * u * y0 + 3 * u * u * t * (oy + a[1]) + 3 * u * t * t * (oy + a[3]) + t * t * t * (oy + a[5]);
-                    line(bx, by);
-                }
-                break;
-            }
-            case 'Z':
-                line(sx, sy);
-                break;
-            default:
-                return e;
-        }
-    }
-    return e;
-}
-
-// Coverage mask of an icon made of SVG paths in a 24 x 24 view box, `size` pixels square before it is
-// cropped to its ink. `mirror` flips it left to right (the other earbud). 4x4 supersampled.
-Mask SvgMask(const SvgPath* paths, size_t count, int size, bool mirror) {
-    std::vector<std::pair<std::vector<Edge>, bool>> shapes;
-    for (size_t i = 0; i < count; i++) shapes.push_back({ FlattenSvg(paths[i].d), paths[i].evenOdd });
-    double scale = size / 24.0;
-    std::vector<BYTE> full((size_t)size * size, 0);
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++) {
-            int c = 0;
-            for (int sy = 0; sy < 4; sy++)
-                for (int sxi = 0; sxi < 4; sxi++) {
-                    double px = (x + (sxi + 0.5) / 4) / scale, py = (y + (sy + 0.5) / 4) / scale;
-                    if (mirror) px = 24 - px;
-                    bool in = false;
-                    for (const auto& sh : shapes) {
-                        int wind = 0;
-                        for (const Edge& g : sh.first) {
-                            if ((g.y0 <= py) == (g.y1 <= py)) continue;
-                            double ix = g.x0 + (py - g.y0) * (g.x1 - g.x0) / (g.y1 - g.y0);
-                            if (ix > px) wind += g.y1 > g.y0 ? 1 : -1;
-                        }
-                        if (sh.second ? (wind & 1) : wind != 0) { in = true; break; }
-                    }
-                    if (in) c++;
-                }
-            full[(size_t)y * size + x] = (BYTE)(c * 255 / 16);
-        }
-    Mask m;
-    int x0 = size, y0 = size, x1 = -1, y1 = -1;
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-            if (full[(size_t)y * size + x]) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
-    if (x1 < 0) return m;
-    m.w = x1 - x0 + 1;
-    m.h = y1 - y0 + 1;
-    m.a.resize((size_t)m.w * m.h);
-    for (int y = 0; y < m.h; y++)
-        for (int x = 0; x < m.w; x++) m.a[(size_t)y * m.w + x] = full[(size_t)(y0 + y) * size + x0 + x];
-    return m;
-}
-
-// The left earbud is drawn as in the SVG (ear tip pointing right); the right one is its mirror image.
-Mask EarbudMask(int h, bool right) { return SvgMask(kBudIcon, std::size(kBudIcon), h, right); }
-Mask CaseMask(int h) { return SvgMask(kCaseIcon, std::size(kCaseIcon), h, false); }
-
 // Three arrangements of the same pieces:
 //  * normal: "[icon] 30%  [icon] 93%" in one row (unchanged default)
 //  * stacked (menu option, from PR #525): each device's icon above its percentage, to save width;
@@ -1060,7 +717,6 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
     HFONT icons = MakeFont(Px(16), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT bolt = MakeFont(Px(11), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT text = MakeFont(Px(13), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI", Px(12));
-    HFONT caption = MakeFont(std::max(8, Px(7)), FW_SEMIBOLD, L"Segoe UI Variable Text", L"Segoe UI");  // never under 8 px
     // Ring style (PR #110) is drawn in the normal one-row layout only; stacked and vertical keep the text.
     const bool ring = (g_style == widget::Style::Ring || g_autoRing) && barH <= barW;
     HFONT ringIcons = ring ? MakeFont(Px(14), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets") : nullptr;  // ~60% of the space inside the ring
@@ -1080,24 +736,11 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
         if (hiddenHere(i)) continue;  // chosen not to be shown on this monitor's taskbar
         const auto& it = g_items[i];
         int a = it.dim ? 120 : 255;
-        // The device's own colour (chosen in its menu), else its brand colour (only set while brand colours
-        // are on), else the plain foreground.
-        bool branded = it.accent != Accent::None || it.color >= 0;
-        BrandColor bc = AccentColor(it.accent, g_light);
-        Rgb accent = it.color >= 0 ? Rgb{ (BYTE)(it.color >> 16), (BYTE)(it.color >> 8), (BYTE)it.color } : Rgb{ bc.r, bc.g, bc.b };
         if (ring) {
-            // The arc is the charge: red when low, blue while charging, else the brand color (if any); the
-            // faint full circle is the track. The device glyph keeps the brand color, so the brand still shows.
+            // Keep a readable ring when the taskbar is too crowded for a number.
             int d = Px(28);
             d += d & 1;
-            Piece glyph{ RenderMask(std::wstring(1, ItemGlyph(it)), ringIcons, g_light), it.alert ? red : branded ? accent : fg, a, 0 };
-            bool image = ImagePiece(it, Px(16), glyph.m, glyph.rgba);
-            // Brand colours keep their glow here too; a device's own colour only glows when that is chosen for it.
-            if ((it.glow || (it.accent != Accent::None && it.color < 0)) && !image && !it.dim) {
-                glyph.haloR = Px(2);
-                glyph.halo = Halo(glyph.m, glyph.haloR);
-                glyph.haloAlpha = g_light ? 60 : 140;
-            }
+            Piece glyph{ RenderMask(std::wstring(1, kMouse), ringIcons, g_light), fg, a, 0 };
             // The icon is placed in whole pixels: where its size and the ring's differ by an odd number, the
             // ring's mask grows by one so its centre moves half a pixel and the icon sits exactly in the middle.
             int rw = d + ((d - glyph.m.w) & 1), rh = d + ((d - glyph.m.h) & 1);
@@ -1105,7 +748,7 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
             RingMasks(rw, rh, d, std::max(2.0, d / 13.0), it.percent >= 0 ? it.percent / 100.0 : 0.0, track, arc);
             int base = (int)out.size();
             out.push_back({ std::move(track), fg, a * (g_light ? 45 : 60) / 255, i < lastShown ? Px(8) : 0 });
-            Piece arcPiece{ std::move(arc), it.charging ? charge : it.low || it.alert ? red : branded ? accent : fg, a, 0 };
+            Piece arcPiece{ std::move(arc), it.charging ? charge : it.low ? red : fg, a, 0 };
             arcPiece.anchor = base;
             out.push_back(std::move(arcPiece));
             glyph.anchor = base;
@@ -1115,85 +758,34 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
             for (size_t k = (size_t)base; k < out.size(); k++) out[k].item = (int)i;  // the hover card finds it
             continue;
         }
-        Rgb tc = it.low || it.alert ? red : fg;
+        Rgb tc = it.low ? red : fg;
         bool mark = it.charging || it.full;  // bolt while charging, green check mark once full
-        int linkKind = it.link ? it.link : it.wirelessLink ? 1 : 0;
-        bool link = !mark && g_connectionIcons && linkKind > 0;  // connection mark otherwise (opt-in)
         size_t glyph = out.size();
         const size_t first = glyph;  // every piece of this device, for the hover card
-        slots.push_back({ (int)glyph, (int)glyph + 1, mark || link ? (int)glyph + 2 : -1 });
-        const bool buds = it.budLeft >= 0 || it.budRight >= 0;
-        // Earbuds in the one-row layout: "[left bud] 80  [right bud] 75", each level next to its own bud.
-        const bool budRow = buds && g_style != widget::Style::CompactPercent && g_style != widget::Style::CompactBar && barH <= barW;
-        const int budH = Px(19);
-        if (budRow && it.budLeft >= 0 && it.budRight >= 0) {
-            Piece lb{ EarbudMask(budH, false), branded ? accent : fg, a, Px(4) };
-            out.push_back(std::move(lb));
-            Rgb lc = !it.charging && it.budLeft <= kLowBuds ? red : fg;
-            out.push_back({ RenderMask(std::to_wstring(it.budLeft) + (g_showPercentSign ? L"%" : L""), text, g_light), lc, a, Px(8) });
-            glyph = out.size();  // the right bud's pieces carry the bolt and caption below
-            slots.back() = { (int)glyph, (int)glyph + 1, mark || link ? (int)glyph + 2 : -1 };
-        }
-        Piece icon{ buds ? EarbudMask(budH, budRow && it.budRight >= 0)
-                         : RenderMask(std::wstring(1, ItemGlyph(it)), icons, g_light),
-                    it.alert ? red : branded ? accent : fg, a, budRow ? Px(4) : Px(5) };
-        bool image = !buds && ImagePiece(it, Px(18), icon.m, icon.rgba);
-        // Brand colours come with their glow; a device's own colour only glows when that is chosen for it.
-        bool glow = it.glow || (it.accent != Accent::None && it.color < 0 && !image);
-        if (glow && !it.dim) {
-            icon.haloR = Px(3);
-            icon.halo = Halo(icon.m, icon.haloR);
-            icon.haloAlpha = g_light ? 60 : 140;
-        }
-        icon.charging = g_animateCharging && it.charging && !it.full && !image;
+        slots.push_back({ (int)glyph, (int)glyph + 1, mark ? (int)glyph + 2 : -1 });
+        Piece icon{ RenderMask(std::wstring(1, kMouse), icons, g_light), fg, a, Px(5) };
+        icon.charging = g_animateCharging && it.charging && !it.full;
         out.push_back(std::move(icon));
-        std::wstring t = !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + (g_showPercentSign ? L"%" : L"") : L"?";
-        if (budRow) {
-            int v = it.budRight >= 0 ? it.budRight : it.budLeft;
-            t = std::to_wstring(v) + (g_showPercentSign ? L"%" : L"");
-            tc = !it.charging && v <= kLowBuds ? red : fg;
-        } else if (buds && it.text.empty() && it.budLeft >= 0 && it.budRight >= 0) {
-            t = std::to_wstring(it.budLeft) + L" · " + std::to_wstring(it.budRight);  // stacked / vertical: "80 · 75"
-        }
-        Piece label{ RenderMask(t, text, g_light), tc, a, mark || link ? Px(2) : 0 };
-        if (g_style == widget::Style::CompactBar && it.percent >= 0 && !budRow) {
+        std::wstring t = it.percent >= 0 ? std::to_wstring(it.percent) + (g_showPercentSign ? L"%" : L"") : L"?";
+        Piece label{ RenderMask(t, text, g_light), tc, a, mark ? Px(2) : 0 };
+        if (g_style == widget::Style::CompactBar && it.percent >= 0) {
             // Bar only: no number, just room for the bar as wide as the icon (its height adds nothing).
             label.m = Mask{};
             label.m.w = out[glyph].m.w;
         }
-        if (it.percent >= 0 && g_style != widget::Style::CompactPercent && !budRow) {  // compact with the number: no bar
+        if (it.percent >= 0 && g_style != widget::Style::CompactPercent) {  // compact with the number: no bar
             label.barPct = it.percent;
-            // Blue while charging, red when low; otherwise the brand color, or the percentage's own color.
-            label.barColor = it.charging && !it.full ? charge : it.low ? red : branded ? accent : tc;
+            // Match the number except when charging.
+            label.barColor = it.charging && !it.full ? charge : it.low ? red : tc;
         }
-        if (budRow && it.budCase >= 0) {
-            label.gapAfter = Px(8);
-            out.push_back(std::move(label));
-            out.push_back({ CaseMask(Px(18)), branded ? accent : fg, a, Px(4) });
-            out.push_back({ RenderMask(std::to_wstring(it.budCase) + (g_showPercentSign ? L"%" : L""), text, g_light), fg, a,
-                            mark || link ? Px(2) : 0 });
-        } else {
-            out.push_back(std::move(label));
-        }
+        out.push_back(std::move(label));
         if (mark) out.push_back({ RenderMask(std::wstring(1, it.full ? kCheck : kBolt), bolt, g_light), it.full ? full : charge, a, 0 });
-        else if (link) {
-            wchar_t m = linkKind == 2 ? kBluetoothMark : linkKind == 3 ? kUsbMark : kWifi;
-            out.push_back({ RenderMask(std::wstring(1, m), bolt, g_light), fg, a * 160 / 255, 0 });
-        }
         out.back().gapAfter = i < lastShown ? Px(14) : 0;
-        if (!it.label.empty()) {  // tiny caption in the bottom-right corner of the icon
-            Piece c{ RenderMask(it.label, caption, g_light), fg, a, 0 };
-            c.anchor = (int)glyph;
-            c.bx = out[glyph].m.w - c.m.w + Px(3);
-            c.by = out[glyph].m.h - c.m.h + Px(3);
-            out.push_back(c);
-        }
         for (size_t k = first; k < out.size(); k++) out[k].item = (int)i;
     }
     DeleteObject(icons);
     DeleteObject(bolt);
     DeleteObject(text);
-    DeleteObject(caption);
     if (ringIcons) DeleteObject(ringIcons);
 
     height = barH;
@@ -1218,6 +810,10 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
         width = barW;
         const int pad = Px(10), blockGap = Px(12), iconGap = Px(3);
         int y = pad;
+        if (out.empty()) {  // Every device is hidden on this monitor. Keep only the padding, as in the row layout.
+            height = 2 * pad;
+            return out;
+        }
         if (slots.empty()) {
             // No devices yet (startup, or the last one disconnected): only the placeholder icon. Without this
             // branch the row layout below would keep height = barH, and on a left / right taskbar barH is the
@@ -1297,9 +893,6 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
     if (wnd == g_wnd && g_fill)  // bottom place on a vertical taskbar: continue the taskbar's colour
         clear = 0xFF000000 | ((DWORD)GetRValue(g_fillColor) << 16) | ((DWORD)GetGValue(g_fillColor) << 8) |
                 GetBValue(g_fillColor);
-    // MyFinder needs alpha 0: even nearly transparent fills cause blur flashes there; the composited
-    // window still takes clicks on transparent pixels.
-    if (g_myFinder && wnd == g_wnd) clear = 0;
     for (auto& p : cv.px) p = clear;
     auto roundRect = [&](int inset, int r, Rgb c, int a) {
         for (int y = inset; y < H - inset; y++)
@@ -1312,8 +905,8 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
     // Optional plate in the taskbar's own colours: keeps the text readable when a taskbar theme
     // (e.g. Windhawk's Taskbar Styler) makes the bar transparent over the wallpaper.
     Rgb barColor = g_light ? Rgb{ 243, 243, 243 } : Rgb{ 32, 32, 32 };
-    if (g_background && !g_myFinder) roundRect(Px(4), Px(6), barColor, 240);
-    if (hover && !g_myFinder) roundRect(Px(4), Px(4), g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 }, g_light ? 20 : 26);
+    if (g_background) roundRect(Px(4), Px(6), barColor, 240);
+    if (hover) roundRect(Px(4), Px(4), g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 }, g_light ? 20 : 26);
 
     int x = Px(8);
     Rgb track = g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
@@ -1327,7 +920,6 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
             bool fixed = p.px != INT_MIN;  // stacked / vertical layout: Layout() placed it
             xs[i] = fixed ? p.px : x;
             ys[i] = (fixed ? p.py : (H - p.m.h) / 2) + shift;
-            if (p.haloR) cv.Draw(p.halo, xs[i] - p.haloR, ys[i] - p.haloR, p.color, p.haloAlpha * p.alpha / 255);
             if (p.barPct >= 0) {
                 // The bar spans the text's width, like Synapse's battery bar; in the row layout text and bar
                 // are centred together.
@@ -1340,10 +932,6 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
                         cv.Blend(xs[i] + xx, yy, xx < fill ? p.barColor : track, xx < fill ? p.alpha : 45 * p.alpha / 255);
             }
             if (!fixed) x += p.m.w + p.gapAfter;
-        } else if (p.haloR) {  // ring style's icon inside its ring, with the brand glow
-            xs[i] = xs[p.anchor] + p.bx;
-            ys[i] = ys[p.anchor] + p.by;
-            cv.Draw(p.halo, xs[i] - p.haloR, ys[i] - p.haloR, p.color, p.haloAlpha * p.alpha / 255);
         } else {  // caption: one-pixel outline in the taskbar's colour so it reads over the icon's lines
             xs[i] = xs[p.anchor] + p.bx;
             ys[i] = ys[p.anchor] + p.by;
@@ -1360,12 +948,6 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
             int tail = t < 0.5 ? 0 : (int)(p.m.h * (t - 0.5) * 2);
             cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha * 80 / 100);
             cv.Draw(p.m, xs[i], ys[i], green, p.alpha, p.m.h - tail, p.m.h - head);
-        } else if (!p.rgba.empty()) {  // a device's own icon, in its own colours
-            for (int yy = 0; yy < p.m.h; yy++)
-                for (int xx = 0; xx < p.m.w; xx++) {
-                    DWORD c = p.rgba[(size_t)yy * p.m.w + xx];
-                    if (c >> 24) cv.Blend(xs[i] + xx, ys[i] + yy, Rgb{ (BYTE)(c >> 16), (BYTE)(c >> 8), (BYTE)c }, (int)(c >> 24) * p.alpha / 255);
-                }
         } else {
             cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha);
         }
@@ -1415,19 +997,6 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
         else itemRects[lastArea].right = W;
     }
 
-    if (g_myFinder && wnd == g_wnd) {
-        if (!g_compositionReady) return false;
-        if (!g_composition.Paint(cv.px.data(), W, H, W * 4)) {
-            g_compositionReady = g_composition.Initialize(g_wnd) && g_composition.Paint(cv.px.data(), W, H, W * 4);
-            if (!g_compositionReady) {
-                ShowWindow(g_wnd, SW_HIDE);
-                return false;
-            }
-        }
-        size = { W, H };
-        g_lastW = -1;
-        return true;
-    }
     HDC screen = GetDC(nullptr);
     if (!screen) return false;
     HDC mem = CreateCompatibleDC(screen);
@@ -1671,7 +1240,7 @@ void PositionMirror(Mirror& m) {
 
 // The summary text is the strip's window name, so screen readers still read the levels.
 void SetSummary(HWND w) {
-    SetWindowTextW(w, g_tipText.empty() ? L"BatteryHub" : g_tipText.c_str());
+    SetWindowTextW(w, g_tipText.empty() ? L"Battery Monitor" : g_tipText.c_str());
 }
 
 void DestroyMirror(Mirror& m) {
@@ -1767,15 +1336,15 @@ std::wstring MonitorLabel(HWND bar) {
     MONITORINFOEXW mi{}, pm{};
     mi.cbSize = pm.cbSize = sizeof(MONITORINFOEXW);
     HMONITOR mon = MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST);
-    if (!GetMonitorInfoW(mon, &mi)) return T(L"Other monitor");
+    if (!GetMonitorInfoW(mon, &mi)) return L"Other monitor";
     std::wstring dev = mi.szDevice;
     size_t d = dev.find(L"DISPLAY");
-    std::wstring label = d != std::wstring::npos ? TF(L"Display {number}", { { L"number", dev.substr(d + 7) } }) : T(L"Other monitor");
+    std::wstring label = d != std::wstring::npos ? L"Display " + dev.substr(d + 7) : L"Other monitor";
     POINT origin{ 0, 0 };
     if (GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &pm)) {
         int dx = (mi.rcMonitor.left + mi.rcMonitor.right - pm.rcMonitor.left - pm.rcMonitor.right) / 2;
         int dy = (mi.rcMonitor.top + mi.rcMonitor.bottom - pm.rcMonitor.top - pm.rcMonitor.bottom) / 2;
-        label += std::wstring(L" (") + T(abs(dx) >= abs(dy) ? (dx < 0 ? L"left" : L"right") : (dy < 0 ? L"above" : L"below")) + L")";
+        label += std::wstring(L" (") + (abs(dx) >= abs(dy) ? (dx < 0 ? L"left" : L"right") : (dy < 0 ? L"above" : L"below")) + L")";
     }
     return label;
 }
@@ -1797,7 +1366,6 @@ void SetPrimaryHidden(bool hide) {
 }
 
 void SyncMirrors() {
-    if (g_myFinder) return;  // MyFinder: one bar only
     std::vector<HWND> all = g_wnd ? SecondaryTaskbars() : std::vector<HWND>{}, bars;
     bool chosenFound = false;
     if (g_choice == L"all") {
@@ -1851,7 +1419,6 @@ HWND g_cardStrip;      // strip the card was opened from (primary or a mirror)
 int g_hoverItem = -1;  // device under the mouse
 constexpr int kCardMessage = -2;
 constexpr UINT_PTR kCardTimer = 1;
-constexpr UINT_PTR kFinderTimer = 3;  // MyFinder: follow the bar every 125 ms
 constexpr UINT_PTR kChargeTimer = 2;  // repaints the charging fill animation every 100 ms
 constexpr UINT kCardDelayMs = 400;
 const wchar_t* kCardClass = L"WirelessBatteryCard";
@@ -2001,7 +1568,7 @@ void ShowCard(HWND strip, int item) {
     } else {
         const WidgetItem& it = g_items[item];
         // icon + name
-        glyph = RenderMask(std::wstring(1, ItemGlyph(it)), icons, false);
+        glyph = RenderMask(std::wstring(1, kMouse), icons, false);
         int nameX = pad + glyph.w + Px(10);
         Mask name = RenderLine(Fit(it.name, title, maxW - pad - nameX), title);
         int rowH = std::max(glyph.h, name.h);
@@ -2011,22 +1578,18 @@ void ShowCard(HWND strip, int item) {
         int glyphY = y + (rowH - glyph.h) / 2;
         y += rowH + Px(8);
         // big level, with the state next to it
-        std::wstring level = !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
+        std::wstring level = it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
         Mask lv = RenderLine(level, big);
         int lvY = y;
         W = std::max(W, lv.w + 2 * pad);
-        Rgb levelColor = it.low || it.alert ? red : fg;
+        Rgb levelColor = it.low ? red : fg;
         lines.push_back({ std::move(lv), levelColor, pad, lvY });
         y += lines.back().m.h + Px(4);
         // level bar
         pct = it.percent;
         barAlpha = it.dim ? 150 : 255;  // asleep / last known value: same colours, a little faded
-        barColor = it.low ? red : it.charging ? charge : it.full ? green
-                 : it.accent != Accent::None ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
-                 : green;
-        chartColor = it.accent != Accent::None
-                   ? Rgb{ AccentColor(it.accent, g_light).r, AccentColor(it.accent, g_light).g, AccentColor(it.accent, g_light).b }
-                   : barColor;
+        barColor = it.low ? red : it.full ? green : it.charging ? charge : green;
+        chartColor = barColor;
         barY = y;
         y += Px(6) + Px(12);
         // status and extra lines
@@ -2043,24 +1606,22 @@ void ShowCard(HWND strip, int item) {
         forecastHours = it.percent > 0 ? it.hoursLeft : -1;
         if (g_chartOn && it.percent >= 0 && (!it.trend.empty() || forecastHours > 0)) {
             y += Px(8);
-            Mask cap = RenderLine(T(forecastHours > 0 ? L"Last 24 hours and forecast" : L"Last 24 hours"), body);
+            Mask cap = RenderLine((forecastHours > 0 ? L"Last 24 hours and forecast" : L"Last 24 hours"), body);
             lines.push_back({ std::move(cap), sub, pad, y });
             y += lines.back().m.h + Px(6);
             chartY = y;
             chart = it.trend;
             chartNow = it.percent;
             y += Px(56) + Px(4);
-            axisLeft = RenderLine(T(L"24h ago"), body);
-            axisNow = RenderLine(T(L"Now"), body);
+            axisLeft = RenderLine(L"24h ago", body);
+            axisNow = RenderLine(L"Now", body);
             if (forecastHours > 0) axisEnd = RenderLine(it.hoursLeftText, body);
             axisY = y;
             y += axisLeft.h;
         }
         y += pad - Px(2);
         // the icon goes first, drawn in the device's colour like the strip
-        lines.insert(lines.begin(), Line{ std::move(glyph), it.accent != Accent::None
-                                              ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
-                                              : fg, pad, glyphY });
+        lines.insert(lines.begin(), Line{ std::move(glyph), fg, pad, glyphY });
     }
     W = std::min(W, maxW);
     int H = y;
@@ -2217,8 +1778,7 @@ HWND StripBar(HWND h) {
     return nullptr;
 }
 
-// Every strip on a taskbar can be dragged; MyFinder's popup follows MyFinder's bar.
-bool CanDrag(HWND h) { return !g_myFinder && StripBar(h) != nullptr; }
+bool CanDrag(HWND h) { return StripBar(h) != nullptr; }
 
 std::vector<HWND> SecondaryTaskbars();
 
@@ -2393,8 +1953,6 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             } else if (wp == kChargeTimer) {
                 PaintAll();
                 widget::Reposition();
-            } else if (wp == kFinderTimer) {
-                widget::Reposition();
             }
             return 0;
         case WM_MOUSELEAVE:
@@ -2412,11 +1970,10 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (dragged) Drop(msg == WM_LBUTTONUP);  // a drag is not a click
             if (msg == WM_LBUTTONUP && GetCapture() == h) ReleaseCapture();
             if (!dragged) {
-                // A device reports 1 + its index; an item with its own clickId (the microphone) reports that.
                 WPARAM id = 0;
                 if (msg == WM_LBUTTONUP) {
                     int k = ItemAt(h, POINT{ (short)LOWORD(lp), (short)HIWORD(lp) });
-                    if (k >= 0 && k < (int)g_items.size()) id = g_items[k].clickId ? (WPARAM)g_items[k].clickId : (WPARAM)k + 1;
+                    if (k >= 0 && k < (int)g_items.size()) id = (WPARAM)k + 1;
                 }
                 PostMessageW(g_notify, g_clickMsg, id, 0);
             }
@@ -2424,27 +1981,6 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
-        // MyFinder's strip is a top-level popup: keep it a plain clickable field.
-        case WM_SHOWWINDOW:
-            if (g_myFinder && lp != 0) return 0;
-            break;
-        case WM_NCHITTEST:
-            if (g_myFinder) return HTCLIENT;
-            break;
-        case WM_NCLBUTTONDBLCLK:
-            if (g_myFinder) return 0;
-            break;
-        case WM_SYSCOMMAND:
-            if (g_myFinder) {
-                auto command = wp & 0xfff0;
-                if (command == SC_MAXIMIZE || command == SC_MINIMIZE || command == SC_RESTORE || command == SC_MOVE ||
-                    command == SC_SIZE)
-                    return 0;
-            }
-            break;
-        case WM_ERASEBKGND:
-            if (g_myFinder && g_compositionReady) return 1;
-            break;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -2460,7 +1996,7 @@ HWND ExplorerTaskbar() {
     return nullptr;
 }
 
-// Docks such as MyDockFinder can hide Shell_TrayWnd via cloak, zero alpha or moving it off-screen
+// Third-party docks can hide Shell_TrayWnd via cloak, zero alpha or moving it off-screen
 // while leaving WS_VISIBLE set; native auto-hide still overlaps the monitor by a 2 px edge.
 bool IsTaskbarShown(HWND tb) {
     if (!tb || !IsWindowVisible(tb)) return false;
@@ -2483,46 +2019,16 @@ bool IsTaskbarShown(HWND tb) {
     return true;
 }
 
-bool IsValidFinderBar(HWND w) {
-    if (!w || !IsWindow(w) || !IsWindowVisible(w) || IsIconic(w)) return false;
-    RECT r{};
-    if (!GetWindowRect(w, &r)) return false;
-    int bw = r.right - r.left, bh = r.bottom - r.top;
-    return bw >= 8 && bw <= 16384 && bh >= 4 && bh <= 256;
-}
-
-HWND FindMyFinderBar() {
-    HWND primary = nullptr, fallback = nullptr;
-    HMONITOR mainMon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-    for (HWND w = FindWindowExW(nullptr, nullptr, L"MyFinderApp", nullptr); w;
-         w = FindWindowExW(nullptr, w, L"MyFinderApp", nullptr)) {
-        if (!IsValidFinderBar(w)) continue;
-        if (!fallback) fallback = w;
-        if (!primary && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mainMon) primary = w;
-    }
-    return primary ? primary : fallback;
-}
-
 }  // namespace
 
 namespace widget {
 
-void SetMyFinder(bool on) {
-    if (g_myFinder == on) return;
-    Destroy();
-    g_myFinder = on;
-}
-
-bool HasMyFinder() { return FindMyFinderBar() != nullptr; }
-
-wchar_t DeviceGlyph(DeviceKind kind, bool bluetooth) { return Glyph(kind, bluetooth); }
-
 bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, UINT hoverMsg, bool lightTheme) {
     Destroy();
-    g_taskbar = g_myFinder ? FindMyFinderBar() : ExplorerTaskbar();
+    g_taskbar = ExplorerTaskbar();
     // A taskbar that another program has hidden (e.g. a dock that replaces it) would carry the strip
     // out of sight: report failure so the caller shows tray icons instead, and tries again later.
-    if (!g_taskbar || (!g_myFinder && !IsTaskbarShown(g_taskbar))) {
+    if (!g_taskbar || (!IsTaskbarShown(g_taskbar))) {
         g_taskbar = nullptr;
         return false;
     }
@@ -2531,7 +2037,7 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, UINT hoverMsg, bool l
     g_vertical = tb.bottom - tb.top > tb.right - tb.left;  // left / right taskbar: devices stacked in a column
     // Windows 11's taskbar is a XAML island; on Windows 10 the task buttons live in ReBarWindow32
     // and have to be narrowed so they never slide under the widget.
-    g_rebar = g_myFinder || FindWindowExW(g_taskbar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr)
+    g_rebar = FindWindowExW(g_taskbar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr)
                   ? nullptr
                   : FindWindowExW(g_taskbar, nullptr, L"ReBarWindow32", nullptr);
     g_notify = notifyWnd;
@@ -2549,45 +2055,20 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, UINT hoverMsg, bool l
         wc.lpszClassName = kClass;
         registered = RegisterClassExW(&wc) != 0;
     }
-    DWORD exStyle = WS_EX_NOACTIVATE | (g_myFinder ? WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP : WS_EX_LAYERED);
-    DWORD style = g_myFinder ? WS_POPUP : WS_CHILD | WS_CLIPSIBLINGS;
-    g_wnd = CreateWindowExW(exStyle, kClass, L"", style, 0, 0, 1, 1, g_myFinder ? nullptr : g_taskbar, nullptr, inst, nullptr);
+    DWORD exStyle = WS_EX_NOACTIVATE | WS_EX_LAYERED;
+    DWORD style = WS_CHILD | WS_CLIPSIBLINGS;
+    g_wnd = CreateWindowExW(exStyle, kClass, L"", style, 0, 0, 1, 1, g_taskbar, nullptr, inst, nullptr);
     if (!g_wnd) { g_taskbar = nullptr; return false; }
-    if (g_myFinder) {
-        g_compositionReady = g_composition.Initialize(g_wnd);
-        if (!g_compositionReady) {
-            Destroy();
-            return false;
-        }
-        g_finderOrderHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, nullptr, FinderOrderEvent, 0, 0,
-                                            WINEVENT_OUTOFCONTEXT);
-        g_finderForegroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, FinderOrderEvent,
-                                                 0, 0, WINEVENT_OUTOFCONTEXT);
-    }
-
     SetSummary(g_wnd);
-    if (!g_myFinder) WatchWidgetsButton(g_taskbar);
+    WatchWidgetsButton(g_taskbar);
     g_lastDpi = Dpi();
     Paint();
     g_lastW = -1;
-    if (g_myFinder) {
-        g_orderGuard.Start(g_wnd, g_taskbar);
-        WatchFinder(g_taskbar);
-        SetTimer(g_wnd, kFinderTimer, 125, nullptr);
-    }
     Reposition();  // shows the strip once it is drawn and placed; it stays hidden until then
     return true;
 }
 
 void Destroy() {
-    g_lastValidFinderPlacement = 0;
-    g_orderGuard.Stop();
-    if (g_finderOrderHook) UnhookWinEvent(g_finderOrderHook);
-    if (g_finderForegroundHook) UnhookWinEvent(g_finderForegroundHook);
-    g_finderOrderHook = g_finderForegroundHook = nullptr;
-    g_finderOrderQueued = false;
-    WatchFinder(nullptr);
-    g_anchorLeft = -1;
     if (g_rebar && IsWindow(g_rebar) && g_taskbar && IsWindow(g_taskbar)) {
         // Let Explorer lay the task buttons out again over the full width.
         RECT r;
@@ -2605,8 +2086,6 @@ void Destroy() {
     if (g_card) { DestroyWindow(g_card); g_card = nullptr; }
     g_cardItem = g_hoverItem = -1;
     g_cardStrip = nullptr;
-    g_composition.Reset();
-    g_compositionReady = false;
     if (g_wnd) { DestroyWindow(g_wnd); g_wnd = nullptr; }
     g_taskbar = nullptr;
     g_hover = false;
@@ -2615,15 +2094,12 @@ void Destroy() {
     g_paintedBarClient = {};
 }
 
+bool Hovering() {
+    return g_hover || std::any_of(g_mirrors.begin(), g_mirrors.end(), [](const Mirror& m) { return m.hover; });
+}
+
 bool Alive() {
-    if (!(g_wnd && IsWindow(g_wnd) && g_taskbar && IsWindow(g_taskbar) && (!g_myFinder || g_compositionReady))) return false;
-    if (g_myFinder) {
-        if (!IsValidFinderBar(g_taskbar)) {
-            HWND better = FindMyFinderBar();
-            if (better && better != g_taskbar) return false;
-        }
-        return true;
-    }
+    if (!(g_wnd && IsWindow(g_wnd) && g_taskbar && IsWindow(g_taskbar))) return false;
     // The strip is a child of Explorer's taskbar, so it is invisible whenever the taskbar is hidden
     // (RustyFiles' dock mode and similar taskbar replacements hide it with SWP_HIDEWINDOW). Once it has
     // stayed hidden for a moment, report the strip as gone so Reconcile() falls back to tray icons,
@@ -2676,10 +2152,6 @@ void SetCardChart(bool chart) {
 }
 
 void SetLightTheme(bool light) {
-    if (g_myFinder) {  // follow the glyphs MyFinder draws, not the Windows theme
-        auto foreground = FinderForeground(g_taskbar);
-        if (foreground != myfinder::Foreground::Unknown) light = foreground == myfinder::Foreground::Dark;
-    }
     g_light = light;
     PaintAll();
     if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
@@ -2700,10 +2172,10 @@ std::wstring ItemsToText(const std::vector<WidgetItem>& items) {
     std::wstring out;
     for (const auto& it : items) {
         if (!out.empty()) out += L"  ";
-        out += ItemGlyph(it);
+        out += kMouse;
         out += L' ';
         if (it.dim && it.percent >= 0) out += L'~';
-        out += !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
+        out += it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
         if (it.charging) {
             out += L' ';
             out += kBolt;
@@ -2713,11 +2185,6 @@ std::wstring ItemsToText(const std::vector<WidgetItem>& items) {
     return out;
 }
 
-void SetConnectionIcons(bool on) {
-    g_connectionIcons = on;
-    PaintAll();
-    if (g_wnd) Reposition();
-}
 
 void SetStyle(Style style) {
     g_style = style;
@@ -2772,7 +2239,6 @@ void SetAfterApps(bool on) {
 void SetHeightOffset(int px) {
     g_heightOffset = std::clamp(px, -40, 40);
     if (!g_wnd) return;
-    Paint();
     PaintAll();
 }
 
@@ -2780,7 +2246,7 @@ void SetRingWhenCrowded(bool on) {
     g_ringWhenCrowded = on;
     if (!on && g_autoRing) {
         g_autoRing = false;
-        if (g_wnd) { Paint(); PaintAll(); }
+        if (g_wnd) PaintAll();
     }
     ApplyLeftSpot();
 }
@@ -2890,53 +2356,6 @@ bool Reposition() {
     if (g_dragging) return true;  // the mouse places the strip until the drop
     SyncMirrors();
     if (g_primaryHidden) return true;  // only another monitor's taskbar shows the strip
-    if (g_myFinder) {
-        if (Dpi() != g_lastDpi) { g_lastDpi = Dpi(); Paint(); }
-        auto foreground = FinderForeground(g_taskbar);
-        if (foreground != myfinder::Foreground::Unknown && g_light != (foreground == myfinder::Foreground::Dark)) {
-            g_light = foreground == myfinder::Foreground::Dark;
-            Paint();
-        }
-        RECT bar{};
-        const auto now = GetTickCount64();
-        const bool keepPlacement = IsWindowVisible(g_wnd) && g_lastValidFinderPlacement && now - g_lastValidFinderPlacement < 400;
-        if (!GetClientRect(g_taskbar, &bar) || !IsWindowVisible(g_taskbar) || IsIconic(g_taskbar) || bar.right <= 0 ||
-            bar.bottom <= 0) {
-            if (!keepPlacement && IsWindowVisible(g_wnd)) ShowWindow(g_wnd, SW_HIDE);
-            return true;
-        }
-        if (!g_painted || bar.bottom != g_size.cy) Paint();
-        RECT screenBar;
-        GetWindowRect(g_taskbar, &screenBar);
-        int edge = FinderEdge(g_taskbar, screenBar);
-        int left = edge - g_size.cx - Px(8);
-        if (edge < 0 || left < 0) {  // not sampled yet, or no indicators found: stay hidden
-            if (!keepPlacement && IsWindowVisible(g_wnd)) ShowWindow(g_wnd, SW_HIDE);
-            return true;
-        }
-        g_lastValidFinderPlacement = now;
-        POINT origin{ left, 0 };
-        ClientToScreen(g_taskbar, &origin);
-        const bool hostTopmost = (GetWindowLongPtrW(g_taskbar, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        const bool stripTopmost = (GetWindowLongPtrW(g_wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        if (hostTopmost != stripTopmost)
-            SetWindowPos(g_wnd, hostTopmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        HWND above = GetWindow(g_taskbar, GW_HWNDPREV);
-        UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-        if (!IsWindowVisible(g_wnd)) flags |= SWP_SHOWWINDOW;
-        if (!FinderAboveStrip()) flags |= SWP_NOZORDER;
-        else if (!above || ((GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) != hostTopmost)
-            above = hostTopmost ? HWND_TOPMOST : HWND_TOP;
-        RECT current{};
-        GetWindowRect(g_wnd, &current);
-        if (current.left == origin.x && current.top == origin.y) flags |= SWP_NOMOVE;
-        if (current.right - current.left == g_size.cx && current.bottom - current.top == g_size.cy) flags |= SWP_NOSIZE;
-        // An unchanged visible strip needs no window-manager transaction.
-        if ((flags & (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER)) != (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) ||
-            (flags & SWP_SHOWWINDOW))
-            SetWindowPos(g_wnd, above, origin.x, origin.y, g_size.cx, g_size.cy, flags);
-        return true;
-    }
     RECT bar{}, client{};
     if (!GetWindowRect(g_taskbar, &bar) || !GetClientRect(g_taskbar, &client)) return true;
     int clientW = client.right - client.left, clientH = client.bottom - client.top;
@@ -3076,7 +2495,6 @@ bool Reposition() {
     POINT p{ edge, bar.top };
     ScreenToClient(g_taskbar, &p);
     int left = p.x - g_size.cx - Px(2);
-    g_anchorLeft = left;
 
     // Optional user override in DPI-independent pixels (e.g. for custom padding).
     DWORD customOffset = 0, sz = sizeof(customOffset);
@@ -3111,8 +2529,8 @@ bool Reposition() {
             int fullLeft = left + g_size.cx - std::max<int>(g_fullWidth, (int)g_size.cx);
             bool crowded = left < tp.x + Px(2);
             bool roomy = fullLeft >= tp.x + Px(16);
-            if (!g_autoRing && crowded) { g_autoRing = true; Paint(); PaintAll(); return true; }
-            if (g_autoRing && roomy) { g_autoRing = false; Paint(); PaintAll(); return true; }
+            if (!g_autoRing && crowded) { g_autoRing = true; PaintAll(); return true; }
+            if (g_autoRing && roomy) { g_autoRing = false; PaintAll(); return true; }
         }
     } else if (g_autoRing && (g_style != widget::Style::Icon || !g_ringWhenCrowded)) {
         g_autoRing = false;

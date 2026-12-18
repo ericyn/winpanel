@@ -20,6 +20,27 @@ int main() {
     assert(EstimateRuntime({sample(8,68),sample(6,68),sample(4,67),sample(0,67)},now).state==RuntimeState::Flat);
     assert(EstimateRuntime({sample(8,70),sample(6,68),sample(4,65),sample(0,64,true)},now).state==RuntimeState::Charging);
     assert(EstimateRuntime({sample(16,80),sample(14,77),sample(12,74),sample(10,71)},now).state==RuntimeState::Stale);
+    {
+        const std::vector<Sample> unordered = {sample(2,74),sample(0,70),sample(3,76),sample(1,72)};
+        Store store{unordered};
+        store.samples.push_back(sample(4,80));
+        store.samples.push_back(sample(-1,67));
+        store.samples.push_back({L"other",now,95,true});
+        const int64_t since = now - 3 * 3600;
+        for (const auto& e : {EstimateRuntime(unordered, now),
+                              EstimateRuntime(store.For(key, since, now), now),
+                              EstimateSortedRuntime(store.For<Reading>(key, since, now), now)}) {
+            assert(e.state == RuntimeState::Ready && e.sampleCount == 4);
+            assert(e.observationHours == 3 && e.percentPerHour == 2);
+            assert(e.hoursRemaining == 35);
+        }
+    }
+    {
+        const std::vector<Sample> tied = {sample(0,1,true),sample(1,2),sample(0,0)};
+        const auto readings = Store{tied}.For<Reading>(key, now - 3600, now);
+        for (const auto& e : {EstimateRuntime(tied, now), EstimateSortedRuntime(readings, now)})
+            assert(e.state == RuntimeState::Ready && e.hoursRemaining == 0 && e.sampleCount == 1);
+    }
     // A charging phase must not pollute the current discharge estimate.
     {
         auto e=EstimateRuntime({sample(18,26),sample(16,80,true),sample(12,90,true),

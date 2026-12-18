@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <WindowsPackageType>None</WindowsPackageType>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>..\..\..\res\battery-monitor.ico</ApplicationIcon>
+    <Product>Battery Monitor</Product>
+    <Title>Battery Monitor</Title>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="..\..\..\res\battery-monitor.ico" Link="battery-monitor.ico" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260921001" />
+  </ItemGroup>
+  <Target Name="PublishXaml" AfterTargets="Publish">
+    <ItemGroup>
+      <CompiledXaml Include="$(TargetDir)*.xbf;$(TargetDir)*.pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CompiledXaml)" DestinationFolder="$(PublishDir)" />
+  </Target>
+</Project>

@@ -1,9 +1,4 @@
-# Generate the version header for both ports, mirroring scripts/generate-version.ps1.
-# The Windows C++ sources include "../build/version.h" (relative to src/), so the
-# header must exist at <source>/build/version.h; the Linux build consumes it via
-# the wb_headers interface target. Override with -DWB_VERSION=MAJOR.MINOR.PATCH
-# -DWB_CHANNEL=dev|test|stable.
-
+# Generate Windows resource version metadata.
 set(WB_VERSION "${PROJECT_VERSION}" CACHE STRING "Application version (MAJOR.MINOR.PATCH)")
 set(WB_CHANNEL "stable" CACHE STRING "Build channel (dev, test or stable)")
 

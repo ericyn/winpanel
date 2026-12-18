@@ -1,50 +1,9 @@
-# BatteryHub privacy policy
+# Battery Monitor privacy
 
-*Last updated: December 1, 2026*
+Battery Monitor reads the Finalmouse receiver locally. It has no account, telemetry, advertising, cloud sync or automatic update checks.
 
-BatteryHub shows the battery levels of your wireless devices on the Windows taskbar. It works on your PC
-and does not collect, track or sell any personal data. There are no ads, no analytics and no accounts.
+The monitor stores time, battery percentage, charging state and a receiver model key in `%LOCALAPPDATA%\WirelessBattery\battery_history.tsv`. BatteryHub uses this same file. Clearing mouse history affects both apps. The viewer receives only the current mouse’s records through private shared memory. Closing the window releases that memory.
 
-## What stays on your PC
+Right-click the taskbar percentage to pause recording. Open **Battery history** and choose **Clear history** to remove the saved readings for that mouse.
 
-Everything BatteryHub reads stays on your computer and is never sent anywhere on its own:
-
-- the battery levels, names and IDs of your devices;
-- your settings, device names you give and battery history (stored in your Windows user profile);
-- what is playing in Now Playing and your app volumes (read from Windows, only shown in the app).
-
-## What is sent, and only when you choose to
-
-BatteryHub only sends data when you fill in and send one of these forms yourself:
-
-- **Request support for a device**: the device model and type you enter, your notes, your name if you
-  give one (optional, kept private and never shown), the device's USB IDs and HID interfaces, the
-  BatteryHub version and the Windows build number.
-- **Report a bug**: what happened, the steps you enter, the device you pick, and, if the
-  "Include diagnostic info" box is ticked, the BatteryHub version, Windows build and the list of your
-  devices with their battery levels.
-
-The form shows what will be sent before you send it. It goes over HTTPS to `krisgfx.com` and is only used
-to add device support and fix bugs. It is not shared with anyone or sold. As with any web request, the
-server receives your IP address to send the reply; BatteryHub does not add it to your request.
-
-## Updates
-
-The Microsoft Store version is updated by the Store and makes no update checks itself. The version from
-the website checks for new releases once a day, which only downloads the list of releases; you can turn
-this off in the menu.
-
-## Links
-
-Menu items such as the releases page or the source code open in your web browser. Those websites have
-their own privacy policies.
-
-## Children
-
-BatteryHub is not directed at children and does not knowingly collect information from anyone.
-
-## Changes and contact
-
-If this policy changes, the new version is published here with a new date. Questions or requests to delete
-something you sent: open an issue at
-<https://git.krisgfx.com/krisgfx/Wireless-Device-Battery-Monitor/issues>.
+Preferences live under `HKEY_CURRENT_USER\Software\WirelessBattery`. Enabling **Start with Windows** sets the current user’s `WirelessBattery` startup entry to this executable. That can replace an earlier BatteryHub startup entry. Windows manages startup for packaged installations.

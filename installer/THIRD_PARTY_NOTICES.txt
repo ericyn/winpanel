@@ -1,16 +1,16 @@
-BatteryHub bundles the following third-party software.
+Battery Monitor is a Windows fork of BatteryHub.
+Copyright (C) 2026 BatteryHub contributors.
+https://github.com/krisgfx9/Wireless-Device-Battery-Monitor
+The GNU General Public License v3 is supplied alongside this notice.
 
-HeadsetControl 4.3.0 (headsetcontrol.exe)
-  Copyright (C) the HeadsetControl contributors
-  https://github.com/Sapd/HeadsetControl
-  License: GNU General Public License v3.0 (same text as LICENSE.txt)
-  Corresponding source code:
-    https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0
-    (headsetcontrol-4.3.0.tar.gz is also attached to every BatteryHub release)
+The battery history viewer uses the Microsoft Windows App SDK, WinUI 3,
+C#/WinRT and the Windows SDK .NET projections.
+https://github.com/microsoft/WindowsAppSDK
+https://github.com/microsoft/microsoft-ui-xaml
+https://github.com/microsoft/CsWinRT
 
-  The binary is the unmodified official release asset
-  headsetcontrol-windows-x86_64.exe,
-  SHA-256 e371da043710ddb8fc70af77f2ccad1cd03f8c6f49ba423e08764ad7a94a3c40.
+The following acknowledgements from the upstream project are retained
+for attribution. This mouse build omits the other device providers.
 
 HaloBattery (parts of the device drivers)
   https://github.com/HeyOkay/HaloBattery

@@ -21,14 +21,11 @@ struct RuntimeEstimate {
 };
 
 // The UI must never show a forecast as an actual measurement.
-inline RuntimeEstimate EstimateRuntime(const std::vector<Sample>& input, int64_t now) {
+template<class T>
+inline RuntimeEstimate EstimateSortedRuntime(const std::vector<T>& points, int64_t now) {
     RuntimeEstimate out;
-    if (input.empty()) return out;
-    std::vector<Sample> points = input;
-    std::stable_sort(points.begin(), points.end(), [](const Sample& a, const Sample& b) {
-        return a.timestamp < b.timestamp;
-    });
-    const Sample& latest = points.back();
+    if (points.empty()) return out;
+    const T& latest = points.back();
     if (latest.timestamp > now + 300 || now - latest.timestamp > 3 * 3600) {
         out.state = RuntimeState::Stale;
         return out;
@@ -44,8 +41,8 @@ inline RuntimeEstimate EstimateRuntime(const std::vector<Sample>& input, int64_t
     }
     size_t start = points.size() - 1;
     while (start > 0) {
-        const Sample& previous = points[start - 1];
-        const Sample& current = points[start];
+        const T& previous = points[start - 1];
+        const T& current = points[start];
         const int64_t gap = current.timestamp - previous.timestamp;
         const int difference = current.percent - previous.percent;
         if (previous.charging || current.charging || gap <= 0 || gap > 4 * 3600 ||
@@ -72,6 +69,14 @@ inline RuntimeEstimate EstimateRuntime(const std::vector<Sample>& input, int64_t
     }
     out.state = RuntimeState::Ready;
     return out;
+}
+
+inline RuntimeEstimate EstimateRuntime(const std::vector<Sample>& input, int64_t now) {
+    if (std::is_sorted(input.begin(), input.end(), ByTimestamp))
+        return EstimateSortedRuntime(input, now);
+    std::vector<Reading> points(input.begin(), input.end());
+    std::stable_sort(points.begin(), points.end(), ByTimestamp);
+    return EstimateSortedRuntime(points, now);
 }
 
 // Compact badge for the taskbar; the ~ prefix differentiates a prediction from a measured percentage.

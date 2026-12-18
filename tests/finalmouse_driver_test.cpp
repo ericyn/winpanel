@@ -58,23 +58,14 @@ std::vector<BYTE> Get(BYTE id, BYTE command) { return { id, 2, (BYTE)(0x80 | com
 // Stand-ins for the HID transport. The production driver is linked unchanged.
 bool HidDev::Open(const HidColl& c) {
     c_ = c;
-#ifdef _WIN32
     h_ = reinterpret_cast<HANDLE>(1);
-    overlapped_ = true;
-#else
-    fd_ = 1;
-#endif
     openPath = c.path;
     pending.clear();
     ++opens;
     return true;
 }
 void HidDev::Close() {
-#ifdef _WIN32
     h_ = INVALID_HANDLE_VALUE;
-#else
-    fd_ = -1;
-#endif
 }
 bool HidDev::Write(const std::vector<BYTE>& data, int) {
     assert(data.size() == 4 && data[1] == 2 && (data[2] & 0x80) && data[3] == 0);  // GET, no payload

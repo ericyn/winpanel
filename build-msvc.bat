@@ -1,5 +1,5 @@
 @echo off
-rem Builds BatteryHub.exe with Microsoft Visual C++ (PR #632). Same sources and libraries as build.bat.
+rem Builds BatteryMonitor.exe with Microsoft Visual C++ (PR #632). Same sources and libraries as build.bat.
 rem Run it from any prompt: it finds Visual Studio or the Build Tools (2019 or newer, C++ x64 tools) itself.
 rem Usage: build-msvc.bat [version] [channel]
 setlocal enabledelayedexpansion
@@ -28,17 +28,15 @@ if not defined APP_VERSION set "APP_VERSION=0.0.0"
 set "APP_CHANNEL=%~2"
 if not defined APP_CHANNEL set "APP_CHANNEL=dev"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\generate-version.ps1 -Version "%APP_VERSION%" -Channel "%APP_CHANNEL%" || exit /b 1
-(for %%f in (lang\*.txt) do (echo @file %%~nf& type "%%f"& echo.)) > build\languages.txt
 rc.exe /nologo /i res /i build /fo build_msvc\app.res res\app.rc || exit /b 1
-
-set SOURCES=
-for %%f in (src\*.cpp src\drivers\*.cpp) do set SOURCES=!SOURCES! %%f
+set SOURCES=src\windows\finalmouse_monitor.cpp src\drivers\finalmouse.cpp src\hid.cpp src\battery_history.cpp src\widget.cpp
 cl.exe /nologo /std:c++17 /permissive- /O2 /EHsc /utf-8 /W3 /MT ^
     /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /D_UNICODE /DUNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 ^
     /c !SOURCES! /Fobuild_msvc\ || exit /b 1
 link.exe /nologo /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup /OPT:REF ^
     build_msvc\*.obj build_msvc\app.res ^
-    hid.lib setupapi.lib cfgmgr32.lib ole32.lib oleaut32.lib comctl32.lib gdi32.lib user32.lib shell32.lib advapi32.lib ^
-    runtimeobject.lib ws2_32.lib winhttp.lib bcrypt.lib version.lib bluetoothapis.lib d3d11.lib dxgi.lib d2d1.lib dcomp.lib dwmapi.lib ^
-    /OUT:BatteryHub.exe || exit /b 1
-echo Built BatteryHub.exe with MSVC
+    hid.lib setupapi.lib ole32.lib oleaut32.lib comctl32.lib gdi32.lib user32.lib shell32.lib advapi32.lib ^
+    dwmapi.lib ^
+    /OUT:BatteryMonitor.exe || exit /b 1
+dotnet publish src\windows\History\BatteryMonitor.History.csproj -c Release -o History || exit /b 1
+echo Built BatteryMonitor.exe and History with MSVC

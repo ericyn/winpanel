@@ -1,8 +1,5 @@
 #pragma once
-// Whether BatteryHub runs as an MSIX package (the Microsoft Store build). The same exe is used for
-// the Inno Setup installer, the portable zip and the Store; only the package changes. A packaged app
-// is updated by the Store and starts with Windows through the manifest's startup task, so the
-// self-updater and the Run-key autostart stay out of the way.
+// Windows manages startup for packaged installations.
 #include <windows.h>
 
 namespace packaged {

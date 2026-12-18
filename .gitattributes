@@ -1,4 +1,5 @@
-# Linux files must keep LF line endings, even in a Windows checkout.
+* text=auto
 *.sh text eol=lf
-linux/** text eol=lf
-src/linux/** text eol=lf
+*.bat text eol=crlf
+*.ico binary
+*.png binary

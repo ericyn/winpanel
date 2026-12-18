@@ -1,4 +1,4 @@
-# Builds dist\BatteryHub-<version>.msix for the Microsoft Store from the already built BatteryHub.exe.
+# Builds dist\BatteryHub-<version>.msix for the Microsoft Store from the already built BatteryMonitor.exe.
 # The Store signs the package itself, so the .msix is left unsigned. To install it locally for a test,
 # sign a copy with a trusted test certificate (see msix\README.md).
 #
@@ -9,7 +9,7 @@ param(
     [string]$IdentityName = 'KrisgfxDevelopment.BatteryHub-WirelessBatteryMonit',
     [string]$Publisher = 'CN=82EFC841-A234-4556-AAF8-559D90E299AC',
     [string]$PublisherDisplayName = 'Krisgfx Development',
-    [string]$DisplayName = 'BatteryHub - Wireless Battery Monitor'
+    [string]$DisplayName = 'Battery Monitor'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -23,15 +23,12 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
     Sort-Object FullName | Select-Object -Last 1
 if (-not $makeappx) { throw "makeappx.exe not found: install the Windows 10/11 SDK." }
 
-$hsc = Join-Path $root 'third_party\headsetcontrol\headsetcontrol.exe'
-if (-not (Test-Path $hsc)) { throw "HeadsetControl missing: run installer\build-installer.ps1 once (it downloads it)." }
-
 $stage = Join-Path $root 'build\msix'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'Assets') | Out-Null
 
-Copy-Item (Join-Path $root 'BatteryHub.exe') $stage
-Copy-Item $hsc $stage
+Copy-Item (Join-Path $root 'BatteryMonitor.exe') $stage
+Copy-Item (Join-Path $root 'History') $stage -Recurse -Exclude *.pdb
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
 Copy-Item (Join-Path $root 'installer\THIRD_PARTY_NOTICES.txt') $stage
 Copy-Item (Join-Path $root 'msix\Assets\*.png') (Join-Path $stage 'Assets')

@@ -8,11 +8,11 @@
 
 ## Tested on real hardware?
 
-<!-- Yes (which device, what --list printed) / No -->
+<!-- Receiver ID, charging and sleep behavior, or simulated tests only -->
 
 ## Checklist
 
-- [ ] Only read-only battery queries are sent; no settings, lighting or firmware are changed
+- [ ] Battery queries leave settings, lighting and firmware unchanged
 - [ ] Only devices recognised by vendor/product ID (or a protocol-specific collection) are touched
 - [ ] No network access, no launching other programs, no new files outside `src/`, `docs/` or `README.md`
 - [ ] No binaries or generated files are included
