@@ -28,6 +28,9 @@ try {
     if ($viewer.VersionInfo.ProductName -ne 'WinPanel' -or $viewer.VersionInfo.FileVersion -ne "$Version.0") {
         throw 'Incorrect viewer product or version'
     }
+    # The history footer displays the managed assembly version.
+    $assembly = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'History\WinPanel.History.dll'))
+    if ($assembly.Version.ToString(3) -ne $Version) { throw 'Incorrect history footer version' }
     foreach ($file in 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'History\coreclr.dll', 'History\footer.svg', 'History\slxm-label.svg',
              'History\Microsoft.ui.xaml.dll', 'History\Microsoft.WindowsAppRuntime.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $stage $file))) { throw "ZIP missing $file" }

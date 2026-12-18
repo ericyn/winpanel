@@ -2,7 +2,11 @@
 
 **A native Windows 11 companion for Finalmouse.** Check your mouse battery from the taskbar, see how long a charge might last, and change DPI without opening a browser.
 
-[Download WinPanel 1.2.1 for Windows x64](https://github.com/ericyn/winpanel/releases/download/v1.2.1/WinPanel-Setup-1.2.1.exe) · [Portable ZIP](https://github.com/ericyn/winpanel/releases/download/v1.2.1/WinPanel-1.2.1-portable.zip) · [Release notes](https://github.com/ericyn/winpanel/releases/tag/v1.2.1) · [SHA-256 checksums](https://github.com/ericyn/winpanel/releases/download/v1.2.1/SHA256SUMS.txt)
+[Download WinPanel 1.2.2 for Windows x64](https://github.com/ericyn/winpanel/releases/download/v1.2.2/WinPanel-Setup-1.2.2.exe) · [Portable ZIP](https://github.com/ericyn/winpanel/releases/download/v1.2.2/WinPanel-1.2.2-portable.zip) · [Release notes](https://github.com/ericyn/winpanel/releases/tag/v1.2.2) · [SHA-256 checksums](https://github.com/ericyn/winpanel/releases/download/v1.2.2/SHA256SUMS.txt)
+
+## What's new in 1.2.2
+
+Click the taskbar percentage and scroll to the bottom of **Battery history** to see the installed WinPanel version beside the project name. The version stays visible when **Device information** is collapsed.
 
 ## What's new in 1.2.1
 
@@ -23,7 +27,7 @@ Use Windows 11 x64 and one supported Finalmouse 2.4 GHz USB receiver. Plug in th
 
 | Download | How to use it |
 | --- | --- |
-| Installer | Run `WinPanel-Setup-1.2.1.exe`. Setup adds a Start menu shortcut and an entry in Installed apps. |
+| Installer | Run `WinPanel-Setup-1.2.2.exe`. Setup adds a Start menu shortcut and an entry in Installed apps. |
 | Portable ZIP | Extract the entire ZIP into a new folder and run `WinPanel.exe`. Keep the `History` folder beside it. Disable startup in the old portable copy before moving. |
 
 Both downloads include .NET 10 and the Windows App Runtime for offline use. The builds are unsigned. Compare the SHA-256 checksum of your download with the value in the release. Run only one copy at a time.
@@ -68,18 +72,18 @@ WinPanel keeps up to 30 days of history locally. Turn off **Record battery histo
 
 In a local Windows 11 x64 test of WinPanel 1.2.1, the taskbar process averaged **1.57 MiB** of private working set and peaked at **2.00 MiB** across 59 samples over 73 seconds. These figures exclude the separate WinUI history process, which was open during the test and exits when you close the window. Memory use varies by PC and workload.
 
-The [1.2.1 release](https://github.com/ericyn/winpanel/releases/tag/v1.2.1) includes a **21.81 MB** offline installer and a **32.66 MB** portable ZIP.
+See the [release assets](https://github.com/ericyn/winpanel/releases/tag/v1.2.2) for the exact installer and portable ZIP sizes.
 
 ## Build and test
 
-Use Windows x64 with the .NET 10 SDK. The first build restores WinUI 3 from NuGet. Run `build.bat 1.2.1` with MinGW-w64 on PATH or `build-msvc.bat 1.2.1` with the Visual C++ desktop tools installed. Both produce `WinPanel.exe` and its companion `History` directory.
+Use Windows x64 with the .NET 10 SDK. The first build restores WinUI 3 from NuGet. Run `build.bat 1.2.2` with MinGW-w64 on PATH or `build-msvc.bat 1.2.2` with the Visual C++ desktop tools installed. Both produce `WinPanel.exe` and its companion `History` directory.
 
 In an MSYS2 MinGW64 or UCRT64 shell, run
 
 ```sh
-make -j4 VERSION=1.2.1
+make -j4 VERSION=1.2.2
 make test
-make test-ui VERSION=1.2.1
+make test-ui VERSION=1.2.2
 ```
 
 The tests use simulated HID replies, hidden windows and synthetic samples. See [Contributing](CONTRIBUTING.md) for the source layout, packaging and memory checks.

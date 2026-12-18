@@ -99,7 +99,7 @@ jobs:
 
           **Mouse controls** — Hover for wireless signal, DPI and polling rate. Right-click to change DPI on either mouse. UltralightX also supports changing polling rate and Motion Sync. Automatic checks are read-only.
 
-          **Battery history** — Click the percentage for the WinUI 3 history view. Compare the live level with the last saved reading, check time left and view 24 hours, 7 days or 30 days of history. The Windows logo and mouse symbols sit below the footer links and stay visible when Device information is collapsed.
+          **Battery history** — Click the taskbar percentage to open the WinUI 3 history view. Scroll to the footer to check the installed version beside the WinPanel name, above the links and device symbols.
 
           [Features and usage](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)
 
