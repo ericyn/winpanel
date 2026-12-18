@@ -11,7 +11,7 @@ Set-Location $root
 
 $required = @(
     'BatteryMonitor.History.exe', 'BatteryMonitor.History.dll', 'BatteryMonitor.History.pri',
-    'BatteryMonitor.History.runtimeconfig.json', 'App.xbf', 'HistoryWindow.xbf', 'battery-monitor.ico',
+    'BatteryMonitor.History.runtimeconfig.json', 'App.xbf', 'HistoryWindow.xbf', 'battery-monitor.ico', 'footer.svg',
     'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll',
     'Microsoft.WindowsAppRuntime.dll', 'Microsoft.ui.xaml.dll', 'Microsoft.UI.Xaml.Controls.pri',
     'Licenses\dotnet\LICENSE.TXT', 'Licenses\dotnet\THIRD-PARTY-NOTICES.TXT',

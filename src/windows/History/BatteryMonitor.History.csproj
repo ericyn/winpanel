@@ -26,6 +26,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="..\..\..\res\battery-monitor.ico" Link="battery-monitor.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\res\footer.svg" Link="footer.svg" CopyToOutputDirectory="PreserveNewest" />
     <!-- The self-contained WinUI component supplies its own runtime dependencies. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" GeneratePathProperty="true" />
   </ItemGroup>
