@@ -149,11 +149,23 @@
                             <TextBlock Text="Device information" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Expander.Header>
-                    <Grid x:Name="InfoGrid" RowSpacing="14" ColumnSpacing="12" Padding="0,4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
-                        </Grid.ColumnDefinitions>
-                    </Grid>
+                    <StackPanel Spacing="16">
+                        <Grid x:Name="InfoGrid" RowSpacing="14" ColumnSpacing="12" Padding="0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                        <StackPanel x:Name="SlxLabel" Spacing="7" Visibility="Collapsed">
+                            <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
+                                       Text="Starlight X · SLXM hardware label"/>
+                            <Image Width="104" Height="32" HorizontalAlignment="Center"
+                                   AutomationProperties.Name="FCC, CE and crossed-out wheeled bin on the SLXM mouse">
+                                <Image.Source>
+                                    <SvgImageSource UriSource="ms-appx:///slxm-label.svg"/>
+                                </Image.Source>
+                            </Image>
+                        </StackPanel>
+                    </StackPanel>
                 </Expander>
                 <StackPanel x:Name="Credits" Spacing="3" Margin="0,14,0,0" Padding="0,0,0,22">
                     <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
@@ -170,7 +182,7 @@
                         <Run Text=" · "/>
                         <Hyperlink NavigateUri="https://github.com/ericyn/battery-monitor/blob/main/src/drivers/finalmouse.cpp">Protocol sources</Hyperlink>
                     </TextBlock>
-                    <Image Width="144" Height="24" Margin="0,7,0,0" HorizontalAlignment="Center"
+                    <Image x:Name="BatterySymbols" Width="144" Height="24" Margin="0,7,0,0" HorizontalAlignment="Center"
                            IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                         <Image.Source>
                             <SvgImageSource UriSource="ms-appx:///footer.svg"/>

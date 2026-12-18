@@ -37,13 +37,15 @@ The taskbar meter uses C++ and Win32. Its hover panel uses acrylic blur when Win
 
 The default battery check interval is one minute and the low-battery alert starts at 20%. A dim percentage is the last known reading. A question mark means no reading is available. If the meter cannot attach to Explorer, use the notification-area icon to open the menu.
 
-### UltralightX controls
+### Mouse controls
+
+Right-click the battery meter to change DPI on either mouse. Starlight X changes apply to the active profile. Battery Monitor checks the profile again before sending a change and when confirming it. Starlight X uses [PerfectPolling](https://finalmouse.com/pages/innovations). Its reported rate and Motion Sync state appear in **Device information**.
 
 | Menu item | Options |
 | --- | --- |
 | **DPI** | 400, 800, 1200, 1600, 2400, 3200 or 6400 |
-| **Polling rate** | 500, 1000, 2000, 4000 or 8000 Hz |
-| **Motion Sync** | On or off |
+| **Polling rate** (UltralightX) | 500, 1000, 2000, 4000 or 8000 Hz |
+| **Motion Sync** (UltralightX) | On or off |
 | **Check battery every** | 30 seconds to 1 hour. This changes how often the app checks battery status and leaves the mouse polling rate alone. |
 
 Automatic checks are read-only. When you choose a new mouse setting, Battery Monitor checks that the same receiver is connected and that the current value still matches the menu. It sends the change once and reads the setting back. If a control is unavailable or a change cannot be confirmed, wake the mouse and select **Refresh now**.
@@ -68,9 +70,9 @@ The monitor keeps up to 30 days of local history. Turn off **Record battery hist
 | Mouse | USB vendor and product IDs | Features |
 | --- | --- | --- |
 | Finalmouse UltralightX | `361D:0100` | Battery, history, signal, device details and quick mouse settings |
-| Finalmouse Starlight X | `361D:0300`, `361D:0301` | Battery, history, estimates, signal and read-only device details |
+| Finalmouse Starlight X | `361D:0300`, `361D:0301` | Battery, history, estimates, signal, device details and DPI presets |
 
-Starlight X signal and extended device details are available in builds from `main` after v1.1.0. The v1.1.0 downloads show battery details only for this model. Use **Open XPanel** to change Starlight X settings.
+Starlight X signal, extended device details and DPI presets are available in source builds after v1.1.0. The v1.1.0 downloads show battery details only for this model.
 
 The app monitors one receiver. Cable-only readings are unsupported. If the level stays unknown, wake the mouse, reconnect the receiver and choose **Refresh now**.
 

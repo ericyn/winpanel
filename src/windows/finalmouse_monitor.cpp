@@ -34,7 +34,7 @@ int threshold = 20, lastLevel = -1;
 ULONGLONG lastReading = 0, lastPoll = 0;
 DeviceStatus mouse;
 // One change at a time. Only the polling thread touches the receiver.
-std::atomic<ulx::Change*> pending{};
+std::atomic<finalmouse::Change*> pending{};
 bool changing = false;
 
 DWORD Setting(const wchar_t* name, DWORD fallback, const wchar_t* path = kSettings) {
@@ -91,7 +91,7 @@ DWORD WINAPI PollThread(void*) {
         if (rescan.exchange(false)) ctx.colls = EnumHidForVendor(0x361d);
         ctx.claimed.clear();
         ctx.out.clear();
-        std::unique_ptr<ulx::Change> change(pending.exchange(nullptr));
+        std::unique_ptr<finalmouse::Change> change(pending.exchange(nullptr));
         const bool verified = PollFinalmouse(ctx, change.get());
         auto reading = std::make_unique<DeviceStatus>();
         if (ctx.out.empty()) {
@@ -245,7 +245,7 @@ void Presets(HMENU menu, UINT base, const wchar_t* title, const int (&choices)[N
     }
     wstring caption = title;
     if (current) caption += L"  \u00b7  " + std::to_wstring(current) + unit;
-    AppendMenuW(menu, MF_POPUP | (changing || !current ? MF_GRAYED : 0),
+    AppendMenuW(menu, MF_POPUP | (changing || mouse.receiverPath.empty() || !current ? MF_GRAYED : 0),
                 reinterpret_cast<UINT_PTR>(list), caption.c_str());
 }
 
@@ -266,10 +266,11 @@ void Menu() {
     // Capture exactly what the user saw, even if a poll completes inside TrackPopupMenuEx.
     const auto settings = mouse.info;
     const auto target = mouse.receiverPath;
+    const auto profile = mouse.activeProfile;
+    Presets(menu, Dpi, L"&DPI", finalmouse::dpiPresets, settings.dpi, L"");
     if (mouse.key == L"finalmouse:0100") {
-        Presets(menu, Dpi, L"&DPI", ulx::dpiPresets, settings.dpi, L"");
-        Presets(menu, Rate, L"Polling rate", ulx::rates, settings.hz, L" Hz");
-        UINT flags = changing || settings.motionSync < 0 ? MF_GRAYED : MF_STRING;
+        Presets(menu, Rate, L"Polling rate", finalmouse::rates, settings.hz, L" Hz");
+        UINT flags = changing || target.empty() || settings.motionSync < 0 ? MF_GRAYED : MF_STRING;
         AppendMenuW(menu, flags | (settings.motionSync == 1 ? MF_CHECKED : 0), MotionSync, L"&Motion Sync");
     }
     AppendMenuW(menu, MF_STRING, XPanel, L"Open &XPanel");
@@ -304,18 +305,18 @@ void Menu() {
                                 pt.x, pt.y, window, taskbar ? &params : nullptr);
     DestroyMenu(menu);
     PostMessageW(window, WM_NULL, 0, 0);
-    auto request = [&](ulx::Setting setting, int previous, int value) {
+    auto request = [&](finalmouse::Setting setting, int previous, int value) {
         if (changing || target.empty() || value == previous || previous < 0) return;
         changing = true;
-        pending.store(new ulx::Change{target, setting, previous, value});
+        pending.store(new finalmouse::Change{target, setting, previous, value, profile});
         SetEvent(refresh);
     };
     if (cmd == History) ShowHistory(true);
-    else if (cmd >= Dpi && cmd < Dpi + std::size(ulx::dpiPresets))
-        request(ulx::Setting::Dpi, settings.dpi, ulx::dpiPresets[cmd - Dpi]);
-    else if (cmd >= Rate && cmd < Rate + std::size(ulx::rates))
-        request(ulx::Setting::Rate, settings.hz, ulx::rates[cmd - Rate]);
-    else if (cmd == MotionSync) request(ulx::Setting::Sync, settings.motionSync, !settings.motionSync);
+    else if (cmd >= Dpi && cmd < Dpi + std::size(finalmouse::dpiPresets))
+        request(finalmouse::Setting::Dpi, settings.dpi, finalmouse::dpiPresets[cmd - Dpi]);
+    else if (cmd >= Rate && cmd < Rate + std::size(finalmouse::rates))
+        request(finalmouse::Setting::Rate, settings.hz, finalmouse::rates[cmd - Rate]);
+    else if (cmd == MotionSync) request(finalmouse::Setting::Sync, settings.motionSync, !settings.motionSync);
     else if (cmd == XPanel) {
         if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", L"https://xpanel.finalmouse.com/",
                                                     nullptr, nullptr, SW_SHOWNORMAL)) <= 32)

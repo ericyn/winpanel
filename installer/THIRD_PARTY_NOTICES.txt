@@ -15,6 +15,13 @@ Finalmouse protocol references
 https://github.com/OpenMouse-Project/mouse-protocol
 https://github.com/xBambooz/FinalmousePollingRateSwitcher
 
+Starlight X SLXM hardware label illustration
+Public domain SVG paths from Wikimedia Commons, scaled and recolored.
+https://commons.wikimedia.org/wiki/File:FCC-Symbol.svg
+https://commons.wikimedia.org/wiki/File:Conformit%C3%A9_Europ%C3%A9enne_(logo).svg
+https://commons.wikimedia.org/wiki/File:WEEE_symbol_vectors.svg
+These marks refer to the physical mouse only.
+
 Tabler Icons v3.59.0
 https://github.com/tabler/tabler-icons/tree/v3.59.0/icons/outline
 The history footer combines battery-4, trash-off, recycle, battery-charging

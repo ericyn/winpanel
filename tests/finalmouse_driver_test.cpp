@@ -71,7 +71,7 @@ void HidDev::Close() {
 }
 bool HidDev::Write(const std::vector<BYTE>& data, int) {
     if (data.size() > 4) {
-        assert(openPath == L"ulx" && data == expectedWrite);
+        assert(openPath == (data[0] == 1 ? L"slx" : L"ulx") && data == expectedWrite);
         expectedWrite.clear(); // A second write must fail the test.
         bursts[openPath] = readback;
         return true;
@@ -133,12 +133,12 @@ int main() {
 
     // Explicit changes must target the same awake ULX, match the displayed value,
     // send exactly the selected preset once, and be confirmed by a fresh query.
-    using Setting = ulx::Setting;
+    using Setting = finalmouse::Setting;
     auto status = [](int dpi, int hz, BYTE sync, BYTE link = 1) {
         return std::vector<std::vector<BYTE>>{ Ulx(36, {link}), Ulx(3, Millivolts(dpi)),
             Ulx(4, Millivolts(hz)), Ulx(18, {sync}), Ulx(5, Millivolts(3880)) };
     };
-    auto apply = [&](ulx::Change change, std::vector<BYTE> command, BYTE link = 1) {
+    auto apply = [&](finalmouse::Change change, std::vector<BYTE> command, BYTE link = 1) {
         expectedWrite = command;
         bursts[L"ulx"] = status(1600, 4000, 0, link);
         PollContext fresh;
@@ -147,7 +147,7 @@ int main() {
         assert(expectedWrite.empty());
         return result;
     };
-    const ulx::Change dpi{L"ulx", Setting::Dpi, 1600, 800};
+    const finalmouse::Change dpi{L"ulx", Setting::Dpi, 1600, 800};
     const std::vector<BYTE> set800{4, 4, 0x90, 2, 0x20, 3};
     readback = status(800, 4000, 0);
     assert(apply(dpi, set800));
@@ -199,6 +199,38 @@ int main() {
     assert(ctx.out.empty());
 
     // SLX: first read is the profile roster (57), everything on output report 01, replies on 02.
+    auto slxStatus = [](int dpi, BYTE profile, BYTE link = 1) {
+        return std::vector<std::vector<BYTE>>{Slx(57, {profile, 5}), Slx(16, Millivolts(dpi)),
+            Slx(17, Millivolts(1000)), Slx(18, {0}), Slx(36, {link}), Slx(38, {92, 0xdc, 0x10})};
+    };
+    const finalmouse::Change slxDpi{L"slx", Setting::Dpi, 1600, 800, 0};
+    const std::vector<BYTE> slxSet800{1, 4, 0x90, 2, 0x20, 3};
+    auto applySlx = [&](finalmouse::Change change, std::vector<BYTE> command, BYTE link = 1, BYTE profile = 0) {
+        expectedWrite = command;
+        bursts[L"slx"] = slxStatus(1600, profile, link);
+        PollContext fresh;
+        fresh.colls = {ulx, Collection(0x0300, L"slx")};
+        bool result = PollFinalmouse(fresh, &change);
+        assert(expectedWrite.empty() && fresh.out.size() == 1);
+        assert(fresh.out[0].key == L"finalmouse:0300");
+        return result;
+    };
+    readback = slxStatus(800, 0);
+    assert(applySlx(slxDpi, slxSet800));
+    readback = slxStatus(800, 1);
+    assert(!applySlx(slxDpi, slxSet800)); // Same DPI on a different profile cannot confirm a change.
+    readback = slxStatus(1600, 0);
+    assert(!applySlx(slxDpi, slxSet800));
+    assert(!applySlx(slxDpi, {}, 0)); // Cached sleeping receiver.
+    assert(!applySlx(slxDpi, {}, 1, 1));
+    assert(!applySlx(slxDpi, {}, 1, 5));
+    assert(!applySlx({L"slx", Setting::Dpi, 800, 400, 0}, {}));
+    assert(!applySlx({L"slx", Setting::Dpi, 1600, 9999, 0}, {}));
+    assert(!applySlx({L"slx", Setting::Rate, 1000, 4000, 0}, {}));
+    assert(!applySlx({L"slx", Setting::Sync, 0, 1, 0}, {}));
+    ctx = Poll({Collection(0x0301, L"slx")}, {{L"slx", slxStatus(1600, 2)}});
+    assert(ctx.out[0].receiverPath == L"slx" && ctx.out[0].activeProfile == 2);
+
     // The state of charge from 38 is used; a voltage alone does not end the wait early.
     auto slx = Collection(0x0300, L"slx", 9);
     ctx = Poll({ slx }, { { L"slx", {

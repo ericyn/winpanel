@@ -22,7 +22,7 @@ $stage = Join-Path $root ('build\check release ' + [guid]::NewGuid().ToString('N
 try {
     $monitor = Get-Item -LiteralPath (Join-Path $stage 'BatteryMonitor.exe')
     if ($monitor.VersionInfo.ProductVersion -ne $Version) { throw 'Incorrect portable version' }
-    foreach ($file in 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'History\coreclr.dll', 'History\footer.svg',
+    foreach ($file in 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'History\coreclr.dll', 'History\footer.svg', 'History\slxm-label.svg',
              'History\Microsoft.ui.xaml.dll', 'History\Microsoft.WindowsAppRuntime.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $stage $file))) { throw "ZIP missing $file" }
     }

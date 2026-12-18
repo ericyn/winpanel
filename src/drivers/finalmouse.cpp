@@ -7,7 +7,7 @@
 //
 // Frames on the vendor collection (usage page FF00), zero-padded to the report length:
 //   [report id][inner length = 2 + n][0x80 | command][n][n payload bytes]
-// An empty payload is a GET. A nonempty one changes a setting (explicit ULX menu actions only).
+// An empty payload is a GET. Only explicit menu actions send a setting (DPI only on SLX).
 //  * ULX dongle 0100 (FF00:0001): output report 04, replies on input report 05.
 //  * SLX dongles 0300 / 0301: output report 01, replies on input 02. Verified on 0300
 //    (FF00:0001, firmware 1.2.10), including USB firmware in the same status burst.
@@ -57,6 +57,7 @@ int PercentFromMillivolts(int mv) {
 
 struct Status {
     FinalmouseInfo info;
+    int profile = -1;
     int slxFallbackLod = 0;
     int soc = -1;       // state of charge, percent
     int mv = 0;         // battery voltage
@@ -117,6 +118,9 @@ void Decode(const std::vector<BYTE>& r, BYTE inId, Status& st) {
         case 25:
             if (const int lod = SlxLiftOff(p[0]); slx && lod) st.info.liftOffTenths = lod;
             break;
+        case 57:
+            if (slx && n >= 2 && p[0] < p[1] && p[1] <= 5) st.profile = p[0];
+            break;
         }
     }
     switch (r[2]) {
@@ -153,7 +157,7 @@ bool Query(HidDev& d, const Model& m, Status& st) {
     for (;;) {
         bool level = st.soc >= 0 || (!m.slx && st.mv > 0);
         // Signal strength often comes just after the charge flag.
-        if (level && st.charging >= 0 && st.link >= 0 && st.info.rssi && st.info.dpi && st.info.hz &&
+        if (level && (!m.slx || st.profile >= 0) && st.charging >= 0 && st.link >= 0 && st.info.rssi && st.info.dpi && st.info.hz &&
             st.info.motionSync >= 0 && st.info.liftOffTenths && st.info.mouse[0] && st.info.radio[0] && st.info.usb[0]) break;
         if (level && !shortened) {
             end = std::min(end, GetTickCount64() + 150);
@@ -173,35 +177,38 @@ bool Contains(const int (&choices)[N], int value) {
     return std::find(std::begin(choices), std::end(choices), value) != std::end(choices);
 }
 
-int Current(const FinalmouseInfo& info, ulx::Setting setting) {
+int Current(const FinalmouseInfo& info, finalmouse::Setting setting) {
     switch (setting) {
-    case ulx::Setting::Dpi: return info.dpi ? info.dpi : -1;
-    case ulx::Setting::Rate: return info.hz ? info.hz : -1;
-    case ulx::Setting::Sync: return info.motionSync;
+    case finalmouse::Setting::Dpi: return info.dpi ? info.dpi : -1;
+    case finalmouse::Setting::Rate: return info.hz ? info.hz : -1;
+    case finalmouse::Setting::Sync: return info.motionSync;
     }
     return -1;
 }
 
-bool Apply(HidDev& d, const Status& st, const ulx::Change& change) {
-    using ulx::Setting;
+bool Apply(HidDev& d, const Model& m, const Status& st, const finalmouse::Change& change) {
+    using finalmouse::Setting;
+    // SLX has PerfectPolling. Do not send ULX rate or Motion Sync commands.
+    if (m.slx && (change.setting != Setting::Dpi || st.profile < 0 || change.profile != st.profile))
+        return false;
     const int value = change.value;
     if (st.link != 1 || (st.mv == 0 && st.soc < 0) || change.expected < 0 ||
         change.expected != Current(st.info, change.setting)) return false;
     switch (change.setting) {
-    case Setting::Dpi: if (!Contains(ulx::dpiPresets, value)) return false; break;
-    case Setting::Rate: if (!Contains(ulx::rates, value)) return false; break;
+    case Setting::Dpi: if (!Contains(finalmouse::dpiPresets, value)) return false; break;
+    case Setting::Rate: if (!Contains(finalmouse::rates, value)) return false; break;
     case Setting::Sync: if (value != 0 && value != 1) return false; break;
     default: return false;
     }
     if (value == change.expected) return true;
     const BYTE cmd = 0x80 | static_cast<BYTE>(change.setting);
-    if (change.setting == Setting::Sync) return d.Write({4, 3, cmd, 1, BYTE(value)});
-    return d.Write({4, 4, cmd, 2, BYTE(value), BYTE(value >> 8)});
+    if (change.setting == Setting::Sync) return d.Write({m.outId, 3, cmd, 1, BYTE(value)});
+    return d.Write({m.outId, 4, cmd, 2, BYTE(value), BYTE(value >> 8)});
 }
 
 }  // namespace
 
-bool PollFinalmouse(PollContext& ctx, const ulx::Change* change) {
+bool PollFinalmouse(PollContext& ctx, const finalmouse::Change* change) {
     bool confirmed = false;
     for (const Model& m : kModels) {
         if (ctx.IsClaimed(kVid, m.pid)) continue;
@@ -213,18 +220,20 @@ bool PollFinalmouse(PollContext& ctx, const ulx::Change* change) {
             return (a->usage() == 1) > (b->usage() == 1);
         });
         for (const HidColl* c : colls) {
+            if (change && change->path != c->path) continue;
             HidDev d;
             if (!d.Open(*c)) continue;
             Status st;
             if (!Query(d, m, st)) continue;
-            if (change && !m.slx && change->path == c->path && c->outLen() >= 6 &&
-                Apply(d, st, *change)) {
+            const bool writable = c->usage() == 1 && c->outLen() >= 6;
+            if (change && writable && Apply(d, m, st, *change)) {
                 // Reopen to discard any pre-change reports. Never retry a write.
                 d.Close();
                 Sleep(80);
                 st = {};
                 if (!d.Open(*c) || !Query(d, m, st) || (st.mv == 0 && st.soc < 0)) return false;
-                confirmed = st.link == 1 && Current(st.info, change->setting) == change->value;
+                confirmed = st.link == 1 && (!m.slx || st.profile == change->profile) &&
+                            Current(st.info, change->setting) == change->value;
             }
             DeviceStatus s;
             if (st.soc >= 0) {
@@ -243,10 +252,9 @@ bool PollFinalmouse(PollContext& ctx, const ulx::Change* change) {
                 st.info.rssi = 0;
             }
             s.millivolts = s.asleep ? 0 : st.mv;
-            if (m.slx || st.link != 0) {
-                s.info = st.info;
-                if (!m.slx) s.receiverPath = c->path; // Only ULX supports menu writes.
-            }
+            if (m.slx || st.link != 0) s.info = st.info;
+            s.activeProfile = st.profile;
+            if (writable && st.link == 1 && (!m.slx || st.profile >= 0)) s.receiverPath = c->path;
             s.charging = !s.asleep && st.charging == 1;
             s.key = L"finalmouse:" + Hex4(m.pid);
             s.name = m.name;

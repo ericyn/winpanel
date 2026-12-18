@@ -16,6 +16,7 @@ struct FinalmouseInfo {
 struct DeviceStatus {
     std::wstring key, name, via;
     std::wstring receiverPath;
+    int activeProfile = -1; // SLX only. Keep this out of saved history.
     FinalmouseInfo info;
     DeviceKind kind = DeviceKind::Mouse;
     int percent = -1;
