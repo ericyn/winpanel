@@ -1420,6 +1420,7 @@ int g_hoverItem = -1;  // device under the mouse
 constexpr int kCardMessage = -2;
 constexpr UINT_PTR kCardTimer = 1;
 constexpr UINT_PTR kChargeTimer = 2;  // repaints the charging fill animation every 100 ms
+constexpr UINT_PTR kPreviewTimer = 3;
 constexpr UINT kCardDelayMs = 400;
 const wchar_t* kCardClass = L"WirelessBatteryCard";
 
@@ -1496,9 +1497,38 @@ void FillRound(Canvas& cv, int x0, int y0, int w, int h, int r, Rgb c, int alpha
         }
 }
 
+// A non-activating popup gets an opaque inactive backdrop with DWMSBT_TRANSIENTWINDOW.
+// Windows also supports acrylic on layered windows via the version-dependent
+// WCA_ACCENT_POLICY attribute. If unavailable, keep drawing our opaque card.
+bool SetCardAcrylic(HWND h, Rgb tint, bool light) {
+    HIGHCONTRASTW contrast{ sizeof(contrast) };
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) ||
+        (contrast.dwFlags & HCF_HIGHCONTRASTON) || GetSystemMetrics(SM_REMOTESESSION)) return false;
+    DWORD enabled = 1, size = sizeof(enabled);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &enabled, &size);
+    if (!enabled) return false;
+
+    struct AccentPolicy { int state, flags; DWORD color; int animation; };
+    struct Attribute { int key; void* value; SIZE_T size; };
+    using SetAttribute = BOOL (WINAPI*)(HWND, Attribute*);
+    static const auto set = reinterpret_cast<SetAttribute>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
+    const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+    if (!set || FAILED(DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners))))
+        return false;
+
+    constexpr int accentPolicy = 19, acrylicBlurBehind = 4;
+    const DWORD opacity = light ? 184 : 172;
+    AccentPolicy policy{ acrylicBlurBehind, 0, RGB(tint.r, tint.g, tint.b) | (opacity << 24), 0 };
+    Attribute attr{ accentPolicy, &policy, sizeof(policy) };
+    return set(h, &attr) != FALSE;
+}
+
 void HideCard() {
     g_cardItem = -1;
-    if (g_card) ShowWindow(g_card, SW_HIDE);
+    // Release the compositor surface between hovers.
+    if (g_card) { DestroyWindow(g_card); g_card = nullptr; }
 }
 
 void ShowCard(HWND strip, int item) {
@@ -1532,7 +1562,8 @@ void ShowCard(HWND strip, int item) {
     Rgb fg = light ? Rgb{ 27, 27, 27 } : Rgb{ 242, 242, 242 };
     Rgb bg = accented ? accentBg : light ? Rgb{ 249, 249, 249 } : Rgb{ 44, 44, 44 };
     Rgb border = accented ? Mix(accentBg, fg, 22) : light ? Rgb{ 222, 222, 222 } : Rgb{ 66, 66, 66 };
-    Rgb sub = accented ? Mix(fg, accentBg, 30) : light ? Rgb{ 96, 96, 96 } : Rgb{ 170, 170, 170 };
+    const bool acrylic = SetCardAcrylic(g_card, accented || light ? bg : Rgb{ 30, 30, 30 }, light);
+    Rgb sub = Mix(fg, bg, acrylic ? 20 : 30);
     Rgb track = light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
     Rgb red = light ? Rgb{ 196, 30, 40 } : Rgb{ 255, 90, 90 };
     Rgb charge = light ? Rgb{ 0, 120, 212 } : Rgb{ 96, 205, 255 };
@@ -1631,9 +1662,11 @@ void ShowCard(HWND strip, int item) {
     DeleteObject(body);
 
     Canvas cv(W, H);
-    int radius = Px(8);
-    FillRound(cv, 0, 0, W, H, radius, border, 255);
-    FillRound(cv, 1, 1, W - 2, H - 2, std::max(1, radius - 1), bg, 255);
+    if (!acrylic) {
+        int radius = Px(8);
+        FillRound(cv, 0, 0, W, H, radius, border, 255);
+        FillRound(cv, 1, 1, W - 2, H - 2, std::max(1, radius - 1), bg, 255);
+    }
     if (barY >= 0) {
         int bw = W - 2 * pad, bh = Px(6);
         FillRound(cv, pad, barY, bw, bh, bh / 2, track, light ? 28 : 40);
@@ -1746,9 +1779,9 @@ void ShowCard(HWND strip, int item) {
     DeleteObject(bmp);
     DeleteDC(mem);
     ReleaseDC(nullptr, screen);
-    SetWindowPos(g_card, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     g_cardItem = item;
     g_cardStrip = strip;
+    SetWindowPos(g_card, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 // Hover highlight for the strip under the mouse: the primary one or a mirror.
@@ -1950,6 +1983,9 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == kCardTimer) {
                 KillTimer(h, kCardTimer);
                 if (g_hoverItem != -1) ShowCard(h, g_hoverItem);
+            } else if (wp == kPreviewTimer) {
+                KillTimer(h, kPreviewTimer);
+                if (g_cardStrip == h && !g_hover) HideCard();
             } else if (wp == kChargeTimer) {
                 PaintAll();
                 widget::Reposition();
@@ -2083,8 +2119,8 @@ void Destroy() {
     SetMeasureMirrors(false);
     g_primaryHidden = false;  // the next Create() decides again
     if (g_wbWake) WatchWidgetsButton(nullptr);
-    if (g_card) { DestroyWindow(g_card); g_card = nullptr; }
-    g_cardItem = g_hoverItem = -1;
+    HideCard();
+    g_hoverItem = -1;
     g_cardStrip = nullptr;
     if (g_wnd) { DestroyWindow(g_wnd); g_wnd = nullptr; }
     g_taskbar = nullptr;
@@ -2096,6 +2132,11 @@ void Destroy() {
 
 bool Hovering() {
     return g_hover || std::any_of(g_mirrors.begin(), g_mirrors.end(), [](const Mirror& m) { return m.hover; });
+}
+
+void PreviewCard() {
+    if (g_wnd && IsWindowVisible(g_wnd) && SetTimer(g_wnd, kPreviewTimer, 18000, nullptr))
+        ShowCard(g_wnd, 0);
 }
 
 bool Alive() {

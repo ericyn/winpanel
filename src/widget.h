@@ -32,6 +32,7 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, UINT hoverMsg, bool l
 void Destroy();
 bool Alive();
 bool Hovering();
+void PreviewCard();
 // `summary`: every device's level as text, the strip's window name (read by screen readers).
 void SetItems(const std::vector<WidgetItem>& items, const std::wstring& summary);
 // The 24-hour chart in the card shown when the mouse rests on a device (on by default).

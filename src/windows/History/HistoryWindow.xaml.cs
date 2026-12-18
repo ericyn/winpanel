@@ -23,6 +23,10 @@ public sealed partial class HistoryWindow : Window
     public HistoryWindow()
     {
         InitializeComponent();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         Period.SelectedIndex = 1;
         string[] names = ["Latest", "Lowest", "Highest", "Change", "Readings"];
         for (int i = 0; i < names.Length; i++) {
@@ -38,7 +42,7 @@ public sealed partial class HistoryWindow : Window
         double scale = GetDpiForWindow(hwnd) / 96.0;
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         int width = Math.Min(area.Width, (int)(760 * scale));
-        int height = Math.Min(area.Height, (int)(645 * scale));
+        int height = Math.Min(area.Height, (int)(660 * scale));
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         if (AppWindow.Presenter is OverlappedPresenter p)
             p.PreferredMinimumWidth = Math.Min(width, (int)(540 * scale));
@@ -151,6 +155,8 @@ public sealed partial class HistoryWindow : Window
 
     internal void CheckControls()
     {
+        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || AppTitleBar.Title != Title)
+            throw new InvalidOperationException("Integrated title bar");
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         SetData(new(256, 90, 0, 12, [new(now - 90000, 99, false), new(now - 60, 88, false), new(now, 90, true)]));
         DrawPlot(624);

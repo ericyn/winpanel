@@ -28,6 +28,7 @@ UINT taskbarCreated{};
 std::atomic<bool> rescan{true};
 std::atomic<DWORD> seconds{60};
 bool record = true, warned = false, tray = false, alert = false;
+bool previewOnLaunch = false;
 int threshold = 20, lastLevel = -1;
 ULONGLONG lastReading = 0, lastPoll = 0;
 DeviceStatus mouse;
@@ -192,13 +193,15 @@ void OnReading(DeviceStatus d) {
         lastLevel = -1;
         changed = true;
     }
-    if (changed || widget::Hovering()) Draw(widget::Hovering());
+    const bool preview = first && previewOnLaunch;
+    if (changed || widget::Hovering()) Draw(preview || widget::Hovering());
+    if (preview) widget::PreviewCard();
     if (alerts::ShouldNotify(mouse, threshold, warned)) {
         alert = true;
         TrayIcon(true, true);
         SetTimer(window, AlertTimeout, 60000, nullptr);
     }
-    if (mouse_history::Open()) ShowHistory(false);
+    if (preview || mouse_history::Open()) ShowHistory(preview);
     if (first) memory_trim::Soon();
 }
 
@@ -339,6 +342,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
         CloseHandle(process);
         return result == WAIT_OBJECT_0 ? 0 : 1;
     }
+    previewOnLaunch = args && !wcscmp(args, L"--preview");
     HANDLE instance = CreateMutexW(nullptr, FALSE, L"Local\\WirelessBatteryTray");
     if (!instance) return 1;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
