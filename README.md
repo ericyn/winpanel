@@ -1,6 +1,13 @@
 # Battery Monitor
 
-A Windows 11 taskbar battery meter for one Finalmouse. The mouse icon shows the current percentage, a lightning bolt while charging, and a check mark at full charge.
+A native Windows 11 battery monitor for your Finalmouse. The taskbar icon shows the battery percentage, a lightning bolt while charging, and a check mark at full charge.
+
+## Native Windows UI
+
+- **Taskbar** — The meter uses C++ and Win32 with a standard Windows right-click menu. Hover to see a 24-hour chart with acrylic blur where supported. If you turn off transparency in Windows, the panel uses a solid background.
+- **Battery history** — Click the meter to open a WinUI 3 window with a Mica backdrop and an integrated title bar. The buttons and time range drop-down are native WinUI controls that follow your Windows light or dark theme.
+
+To keep memory use low, the app loads .NET and WinUI in a separate process only when you open history. Closing the window releases that memory while the taskbar app keeps checking your mouse.
 
 ## Getting started
 
@@ -11,7 +18,7 @@ Open [the latest release](https://github.com/ericyn/battery-monitor/releases/lat
 
 Battery Monitor has its own installer ID and startup entry. It shares the history file and some preferences with BatteryHub. Only one monitor can run at a time, so enable startup in one app only. Right-click the percentage and select **Start with Windows** to start this copy at sign-in. Uninstalling Battery Monitor leaves your readings and preferences in place.
 
-Both downloads include .NET 10 and the Windows App Runtime for offline use. Only the history window loads these runtimes. Close it to return to the native taskbar monitor. To update the bundled runtimes, install a newer release or extract a new portable copy.
+Both downloads include .NET 10 and the Windows App Runtime for offline use. To update the bundled runtimes, install a newer release or extract a new portable copy.
 
 The automated builds are unsigned. The release includes `SHA256SUMS.txt` so you can check the downloaded files. GitHub's **Source code** archives are for building the project yourself.
 
