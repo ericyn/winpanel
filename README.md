@@ -74,9 +74,9 @@ The app monitors one receiver. Cable-only readings are unsupported. If the level
 
 ## Memory usage and installer size
 
-The v1.1.0 offline installer is about **22 MB**. The taskbar monitor runs separately from the WinUI history window, which exits when you close it.
+The [v1.1.0 offline installer](https://github.com/ericyn/battery-monitor/releases/download/v1.1.0/BatteryMonitor-Setup-1.1.0.exe) is **21.65 MB** (21,649,726 bytes). The portable ZIP is **32.65 MB**. The taskbar monitor runs separately from the WinUI history window, which exits when you close it.
 
-On a Windows 11 x64 PC with an UltralightX connected, the local v1.1.0 build’s taskbar process averaged **1.71 MiB** of private working set and peaked at **1.74 MiB**. The open WinUI viewer averaged **45.16 MiB** separately. These figures come from 147 samples taken over 75 seconds with history open before the credits footer was added. Memory use varies by PC and workload.
+On a Windows 11 x64 PC with an UltralightX connected, the locally built v1.1.0 taskbar process averaged **2.18 MiB** of private working set and peaked at **2.36 MiB**. The open WinUI viewer averaged **45.17 MiB** separately. These figures come from 147 samples taken over 75 seconds with history open. Memory use varies by PC and workload.
 
 ## Build and test
 

@@ -41,8 +41,8 @@
                 <ImageIconSource ImageSource="ms-appx:///battery-monitor.ico"/>
             </TitleBar.IconSource>
         </TitleBar>
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="HistoryContent" Padding="24,12,24,22" Spacing="4" MaxWidth="1050">
+        <ScrollViewer x:Name="HistoryScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="HistoryContent" Padding="24,12,24,0" Spacing="4" MaxWidth="1050">
                 <Grid x:Name="Heading" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
@@ -155,13 +155,9 @@
                         </Grid.ColumnDefinitions>
                     </Grid>
                 </Expander>
-                <StackPanel x:Name="Credits" Spacing="4" Margin="0,14,0,0">
-                    <Grid HorizontalAlignment="Center" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <FontIcon Glyph="&#xE946;" Style="{StaticResource MetricIcon}"/>
-                        <TextBlock Grid.Column="1" Style="{StaticResource Caption}" TextAlignment="Center"
-                                   Text="Battery Monitor is an independent project with no affiliation to Finalmouse."/>
-                    </Grid>
+                <StackPanel x:Name="Credits" Spacing="3" Margin="0,14,0,0" Padding="0,0,0,22">
+                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
+                               Text="Battery Monitor is an independent project with no affiliation to Finalmouse."/>
                     <TextBlock Style="{StaticResource Caption}" TextAlignment="Center">
                         Based on <Hyperlink NavigateUri="https://github.com/krisgfx9/Wireless-Device-Battery-Monitor">BatteryHub</Hyperlink> · © 2026 BatteryHub contributors
                     </TextBlock>
@@ -174,6 +170,27 @@
                         <Run Text=" · "/>
                         <Hyperlink NavigateUri="https://github.com/ericyn/battery-monitor/blob/main/src/drivers/finalmouse.cpp">Protocol sources</Hyperlink>
                     </TextBlock>
+                    <StackPanel x:Name="Marks" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12"
+                                Margin="0,7,0,0" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                        <StackPanel.Resources>
+                            <Style TargetType="Path">
+                                <Setter Property="Stroke" Value="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <Setter Property="StrokeThickness" Value="1.5"/>
+                                <Setter Property="StrokeLineJoin" Value="Round"/>
+                                <Setter Property="StrokeStartLineCap" Value="Round"/>
+                                <Setter Property="StrokeEndLineCap" Value="Round"/>
+                                <Setter Property="Height" Value="22"/>
+                            </Style>
+                        </StackPanel.Resources>
+                        <Path Width="16" Data="M1.5,8 A6.5,6.5 0 0 1 14.5,8 V14 A6.5,6.5 0 0 1 1.5,14 Z M8,2 V8"/>
+                        <Path Width="24" Data="M1.5,5 H19.5 V17 H1.5 Z M22.5,9 V13 M5,8 V14 M8.5,8 V14 M12,8 V14"/>
+                        <Path Width="24" Data="M4,3 Q-2,11 4,19 M8,6 Q4,11 8,16 M16,6 Q20,11 16,16 M20,3 Q26,11 20,19 M10.5,11 A1.5,1.5 0 1 1 13.5,11 A1.5,1.5 0 1 1 10.5,11"/>
+                        <Path Width="24" Data="M7,5 L1.5,11 L7,17 M14.5,2.5 L9.5,19.5 M17,5 L22.5,11 L17,17"/>
+                        <Border BorderBrush="{ThemeResource TextFillColorTertiaryBrush}" BorderThickness="1.5"
+                                CornerRadius="3" Padding="3,0" VerticalAlignment="Center">
+                            <TextBlock Text="GPLv3" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

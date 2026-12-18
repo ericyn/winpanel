@@ -51,7 +51,7 @@ public sealed partial class HistoryWindow : Window
         double scale = GetDpiForWindow(hwnd) / 96.0;
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         int width = Math.Min(area.Width, (int)(832 * scale));
-        int height = Math.Min(area.Height, (int)(728 * scale));
+        int height = Math.Min(area.Height, (int)(752 * scale));
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         if (AppWindow.Presenter is OverlappedPresenter p)
             p.PreferredMinimumWidth = Math.Min(width, (int)(540 * scale));
@@ -113,8 +113,10 @@ public sealed partial class HistoryWindow : Window
 
     private void DetailsResized(object sender, SizeChangedEventArgs e)
     {
-        if (Details.IsExpanded && e.NewSize.Height > e.PreviousSize.Height)
-            Details.StartBringIntoView();
+        if (!Details.IsExpanded || e.NewSize.Height <= e.PreviousSize.Height) return;
+        double height = e.NewSize.Height + HistoryContent.Spacing + Credits.Margin.Top + Credits.ActualHeight;
+        if (height <= HistoryScroll.ViewportHeight) Credits.StartBringIntoView();
+        else Details.StartBringIntoView();
     }
 
     private static string SinceCharge(Snapshot snapshot, long now)
