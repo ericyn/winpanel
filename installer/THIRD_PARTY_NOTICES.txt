@@ -3,8 +3,10 @@ Copyright (C) 2026 contributors to the Wireless Device Battery Monitor project
 https://github.com/krisgfx9/Wireless-Device-Battery-Monitor
 The GNU General Public License v3 is supplied alongside this notice.
 
-The battery history viewer uses the Microsoft Windows App SDK, WinUI 3,
-C#/WinRT and the Windows SDK .NET projections.
+The battery history viewer includes the Microsoft .NET runtime and Windows
+App SDK. Their licenses and notices are in History\Licenses. The viewer
+also uses WinUI 3, C#/WinRT and the Windows SDK .NET projections.
+https://github.com/dotnet/runtime
 https://github.com/microsoft/WindowsAppSDK
 https://github.com/microsoft/microsoft-ui-xaml
 https://github.com/microsoft/CsWinRT

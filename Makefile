@@ -2,7 +2,6 @@
 CXX ?= g++
 WINDRES ?= windres
 VERSION ?= 0.0.0
-CHANNEL ?= dev
 CXXFLAGS ?= -std=c++17 -Os -Wall -Wno-missing-field-initializers -ffunction-sections -fdata-sections -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00
 LIBS := -lhid -lsetupapi -lole32 -loleaut32 -lcomctl32 -lgdi32 -ldwmapi
 SRC := src/windows/finalmouse_monitor.cpp src/drivers/finalmouse.cpp src/hid.cpp src/battery_history.cpp src/widget.cpp
@@ -14,7 +13,7 @@ BINS := $(addprefix build/,$(addsuffix _test.exe,$(TESTS)))
 all: BatteryMonitor.exe history
 
 history:
-	dotnet publish src/windows/History/BatteryMonitor.History.csproj -c Release -o History
+	dotnet publish src/windows/History/BatteryMonitor.History.csproj -c Release -p:Version=$(VERSION) -o History
 
 BatteryMonitor.exe: $(OBJ) build/mouse_res.o
 	$(CXX) -municode -mwindows -static -s -Wl,--gc-sections $^ -o $@ $(LIBS)
@@ -26,7 +25,7 @@ build/%.o: src/%.cpp
 -include $(OBJ:.o=.d)
 
 build/version.h: scripts/generate-version.ps1 FORCE
-	powershell.exe -NoProfile -ExecutionPolicy Bypass -File $< -Version "$(VERSION)" -Channel "$(CHANNEL)"
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File $< -Version "$(VERSION)"
 
 build/mouse_res.o: res/app.rc res/app.manifest res/battery-monitor.ico build/version.h
 	$(WINDRES) -i $< -o $@ --include-dir res --include-dir build
@@ -39,7 +38,7 @@ build/%_test.exe: tests/%_test.cpp $(wildcard src/*.h src/drivers/*.h)
 test: $(BINS)
 	@set -e; for test in $^; do ./$$test; done
 
-# Requires the Windows App Runtime and a Windows session. Uses no hardware.
+# Requires a Windows desktop session. Uses no hardware.
 test-ui: all
 	$(CXX) $(CXXFLAGS) -DUNICODE -D_UNICODE -static tests/mouse_history_test.cpp build/battery_history.o build/mouse_res.o -o build/mouse_history_test.exe
 	$(CXX) $(CXXFLAGS) -DUNICODE -D_UNICODE -static tests/taskbar_test.cpp build/mouse_res.o -o build/taskbar_test.exe $(LIBS)

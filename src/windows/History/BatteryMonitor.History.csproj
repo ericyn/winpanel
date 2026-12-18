@@ -5,6 +5,8 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <WindowsPackageType>None</WindowsPackageType>
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
@@ -17,12 +19,17 @@
   <ItemGroup>
     <Content Include="..\..\..\res\battery-monitor.ico" Link="battery-monitor.ico" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260921001" GeneratePathProperty="true" />
   </ItemGroup>
   <Target Name="PublishXaml" AfterTargets="Publish">
     <ItemGroup>
       <CompiledXaml Include="$(TargetDir)*.xbf;$(TargetDir)*.pri" />
+      <NetRuntime Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
     </ItemGroup>
     <Copy SourceFiles="@(CompiledXaml)" DestinationFolder="$(PublishDir)" />
+    <Copy SourceFiles="@(NetRuntime->'%(PackageDirectory)\LICENSE.TXT');@(NetRuntime->'%(PackageDirectory)\THIRD-PARTY-NOTICES.TXT')"
+          DestinationFolder="$(PublishDir)Licenses\dotnet" />
+    <Copy SourceFiles="$(PkgMicrosoft_WindowsAppSDK_Runtime)\license.txt;$(PkgMicrosoft_WindowsAppSDK_Runtime)\NOTICE.txt"
+          DestinationFolder="$(PublishDir)Licenses\WindowsAppSDK" />
   </Target>
 </Project>

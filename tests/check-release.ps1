@@ -1,0 +1,49 @@
+# Verify exactly the files users download. Local checks never install or start the taskbar process.
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$dist = Join-Path $root 'dist'
+$setup = "BatteryMonitor-Setup-$Version.exe"
+$zip = "BatteryMonitor-$Version-portable.zip"
+$sums = Get-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt')
+foreach ($name in $setup, $zip) {
+    $hash = (Get-FileHash -LiteralPath (Join-Path $dist $name) -Algorithm SHA256).Hash
+    if ("$hash  $name" -notin $sums) { throw "Checksum mismatch for $name" }
+}
+$info = (Get-Item -LiteralPath (Join-Path $dist $setup)).VersionInfo
+if ($info.ProductName.Trim() -ne 'Battery Monitor' -or $info.ProductVersion.Trim() -ne $Version) { throw 'Incorrect installer metadata' }
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$stage = Join-Path $root ('build\check release ' + [guid]::NewGuid().ToString('N'))
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $dist $zip), $stage)
+try {
+    $monitor = Get-Item -LiteralPath (Join-Path $stage 'BatteryMonitor.exe')
+    if ($monitor.VersionInfo.ProductVersion -ne $Version) { throw 'Incorrect portable version' }
+    foreach ($file in 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'History\coreclr.dll',
+             'History\Microsoft.ui.xaml.dll', 'History\Microsoft.WindowsAppRuntime.dll') {
+        if (!(Test-Path -LiteralPath (Join-Path $stage $file))) { throw "ZIP missing $file" }
+    }
+    if (Get-ChildItem -LiteralPath $stage -Filter *.pdb -Recurse) { throw 'ZIP includes debug symbols' }
+
+    # The test starts WinUI with synthetic readings and exits without creating a visible window.
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $stage 'History\BatteryMonitor.History.exe'), '--test')
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = $stage
+    $start.EnvironmentVariables['DOTNET_ROOT'] = Join-Path $stage 'absent'
+    $start.EnvironmentVariables['DOTNET_HOST_TRACE'] = '1'
+    $trace = Join-Path $stage 'runtime.log'
+    $start.EnvironmentVariables['DOTNET_HOST_TRACEFILE'] = $trace
+    $viewer = [Diagnostics.Process]::Start($start)
+    if (!$viewer.WaitForExit(30000)) { $viewer.Kill(); throw 'History test timed out' }
+    if ($viewer.ExitCode) { throw "History failed with exit code $($viewer.ExitCode)" }
+    if (!(Select-String -SimpleMatch -LiteralPath $trace -Pattern "CoreCLR path = '$stage\History\coreclr.dll'")) {
+        throw 'History did not use the bundled .NET runtime'
+    }
+    Write-Output 'Release checks passed. The extracted viewer started with local .NET and WinUI.'
+} finally {
+    if ((Resolve-Path -LiteralPath $stage).Path -eq $stage -and
+        (Split-Path $stage -Parent) -eq (Join-Path $root 'build') -and
+        !(Get-Item -LiteralPath $stage).LinkType) {
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
+}

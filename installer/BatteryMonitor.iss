@@ -1,10 +1,9 @@
 ; Inno Setup script for Battery Monitor (https://jrsoftware.org/isinfo.php).
 ; Per-user install by default: no administrator rights needed, installs to %LOCALAPPDATA%\Programs.
 ; Setup also offers "Install for all users" (Program Files, needs administrator rights).
-; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=1.2.3 installer\BatteryMonitor.iss).
-
-#ifndef AppVersion
-  #define AppVersion "1.0.0"
+; Build with installer/build-installer.ps1. Both downloads share the same staged files.
+#ifndef Payload
+  #error Run installer/build-installer.ps1 to prepare the runtimes.
 #endif
 #define Root ".."
 
@@ -26,7 +25,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
+MinVersion=10.0.22000
 OutputDir={#Root}\dist
 OutputBaseFilename=BatteryMonitor-Setup-{#AppVersion}
 SetupIconFile={#Root}\res\battery-monitor.ico
@@ -57,10 +56,7 @@ chinesesimp.AutostartTask=登录 Windows 时启动 Battery Monitor
 Name: "autostart"; Description: "{cm:AutostartTask}"
 
 [Files]
-Source: "{#Root}\BatteryMonitor.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Root}\History\*"; DestDir: "{app}\History"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs
-Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-Source: "{#Root}\installer\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\Battery Monitor"; Filename: "{app}\BatteryMonitor.exe"

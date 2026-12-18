@@ -4,7 +4,6 @@
 #include "../alert_rules.h"
 #include "../widget.h"
 #include "../memory_trim.h"
-#include "../packaged.h"
 #include "mouse_history.h"
 #include <dbt.h>
 #include <shellapi.h>
@@ -246,8 +245,7 @@ void Menu() {
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(check), L"&Check battery every");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, Poll, L"Refresh &now");
-    if (!packaged::IsPackaged())
-        AppendMenuW(menu, StartsWithWindows() ? MF_CHECKED : MF_STRING, Startup, L"&Start with Windows");
+    AppendMenuW(menu, StartsWithWindows() ? MF_CHECKED : MF_STRING, Startup, L"&Start with Windows");
     AppendMenuW(menu, MF_STRING, Exit, L"E&xit");
     POINT pt{};
     GetCursorPos(&pt);
@@ -384,7 +382,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
     notification = RegisterDeviceNotificationW(window, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
     threshold = static_cast<int>(Setting(L"FinalmouseAlert", Setting(L"DefaultAlertThreshold", 20)));
     if (!alerts::ValidOverride(threshold)) threshold = 20;
-    if (!packaged::IsPackaged()) MigrateStartup();
+    MigrateStartup();
     seconds = std::clamp<DWORD>(Setting(L"PollIntervalSeconds", 60), 30, 3600);
     record = Setting(L"RecordBatteryHistory", 1) != 0;
     battery_history::Initialize(false);

@@ -4,14 +4,16 @@ A Windows 11 taskbar battery meter for one Finalmouse. The mouse icon shows the 
 
 ## Getting started
 
-Connect the 2.4 GHz receiver and wake the mouse. If BatteryHub is running, exit it from the taskbar first.
+Open [the latest release](https://github.com/ericyn/battery-monitor/releases/latest) on a Windows 11 x64 PC. Connect the 2.4 GHz receiver and wake the mouse. If BatteryHub is running, exit it from the taskbar first.
 
-- **Installer** — Run `BatteryMonitor-Setup-<version>.exe` for a Start menu shortcut and an entry in Windows **Installed apps**. Setup offers to start the monitor at sign-in.
-- **Portable** — Extract the entire archive and run `BatteryMonitor.exe`. Keep the `History` folder beside the executable.
+- **Recommended** — Download and run `BatteryMonitor-Setup-<version>.exe`. Setup adds a Start menu shortcut and an entry in Windows **Installed apps**. It offers to start the monitor at sign-in.
+- **Portable** — Download `BatteryMonitor-<version>-portable.zip`, extract the entire archive and run `BatteryMonitor.exe`. Keep the `History` folder beside the executable.
 
 Battery Monitor has its own installer ID and startup entry. It shares the history file and some preferences with BatteryHub. Only one monitor can run at a time, so enable startup in one app only. Right-click the percentage and select **Start with Windows** to start this copy at sign-in. Uninstalling Battery Monitor leaves your readings and preferences in place.
 
-The monitor runs as a native x64 Windows app. The history window requires the x64 [.NET 10 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and [Windows App Runtime 1.8](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads). Those runtimes load only when you open history.
+Both downloads include .NET 10 and the Windows App Runtime for offline use. Only the history window loads these runtimes. Close it to return to the native taskbar monitor. To update the bundled runtimes, install a newer release or extract a new portable copy.
+
+The automated builds are unsigned. The release includes `SHA256SUMS.txt` so you can check the downloaded files. GitHub's **Source code** archives are for building the project yourself.
 
 ## Using the taskbar icon
 

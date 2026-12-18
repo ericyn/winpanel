@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(BatteryMonitor VERSION 1.0.0 LANGUAGES CXX RC)
+project(BatteryMonitor VERSION 1.0.3 LANGUAGES CXX RC)
 if(NOT WIN32)
     message(FATAL_ERROR "Battery Monitor requires Windows.")
 endif()
@@ -18,5 +18,5 @@ elseif(MSVC)
 endif()
 add_custom_target(History ALL
     COMMAND "${DOTNET}" publish "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/History/BatteryMonitor.History.csproj"
-            -c Release -o "$<TARGET_FILE_DIR:BatteryMonitor>/History"
+            -c Release "-p:Version=${WB_VERSION}" -o "$<TARGET_FILE_DIR:BatteryMonitor>/History"
     VERBATIM)

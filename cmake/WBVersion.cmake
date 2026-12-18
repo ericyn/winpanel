@@ -1,10 +1,5 @@
 # Generate Windows resource version metadata.
 set(WB_VERSION "${PROJECT_VERSION}" CACHE STRING "Application version (MAJOR.MINOR.PATCH)")
-set(WB_CHANNEL "stable" CACHE STRING "Build channel (dev, test or stable)")
-
-if(NOT WB_CHANNEL MATCHES "^(dev|test|stable)$")
-    message(FATAL_ERROR "WB_CHANNEL must be dev, test or stable, got '${WB_CHANNEL}'")
-endif()
 if(NOT WB_VERSION MATCHES "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
     message(FATAL_ERROR "WB_VERSION must be MAJOR.MINOR.PATCH without leading zeros, got '${WB_VERSION}'")
 endif()
@@ -19,16 +14,6 @@ foreach(_part IN ITEMS WB_VERSION_MAJOR WB_VERSION_MINOR WB_VERSION_PATCH)
         message(FATAL_ERROR "Version components must be <= 65535, got '${WB_VERSION}'")
     endif()
 endforeach()
-
-if(WB_CHANNEL STREQUAL "stable" AND WB_VERSION STREQUAL "0.0.0")
-    message(FATAL_ERROR "A stable channel cannot use version 0.0.0")
-endif()
-
-if(WB_CHANNEL STREQUAL "stable")
-    set(WB_OFFICIAL_RELEASE 1)
-else()
-    set(WB_OFFICIAL_RELEASE 0)
-endif()
 
 # Match generate-version.ps1: emit into <source>/build so the literal
 # "../build/version.h" include in src/*.cpp resolves for the Windows port.

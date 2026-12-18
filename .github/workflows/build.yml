@@ -1,12 +1,12 @@
-name: build
+name: Windows build
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
-# Read-only by default: builds of pull requests cannot change the repository or releases.
 permissions:
   contents: read
 
@@ -14,60 +14,51 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      # Actions are pinned to exact commits so a moved tag cannot swap in different code.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Select version
+        shell: pwsh
+        run: |
+          $version = '0.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Expected vMAJOR.MINOR.PATCH' }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
 
       - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc make
+          path-type: inherit
 
-      - name: Verify .NET 10 SDK
+      - name: Build and test the monitor
+        shell: msys2 {0}
+        run: make -j2 all test VERSION="$VERSION"
+
+      - name: Package and check both downloads
         shell: pwsh
         run: |
-          if (-not (dotnet --list-sdks | Select-String "^10\.")) { throw "Install the .NET 10 SDK on the build runner." }
-
-      - name: Select version and update channel
-        shell: pwsh
-        run: |
-          $version = '0.0.0'
-          $channel = 'dev'
-          if ($env:GITHUB_REF -like 'refs/tags/v*') {
-            $version = $env:GITHUB_REF_NAME.Substring(1)
-            if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Unsupported release tag' }
-            if ($env:GITHUB_REPOSITORY -eq 'krisgfx9/Wireless-Device-Battery-Monitor') { $channel = 'stable' }
+          if (!(Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and
+              !(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE) { throw 'Inno Setup installation failed.' }
           }
-          "WB_VERSION=$version" >> $env:GITHUB_ENV
-          "WB_CHANNEL=$channel" >> $env:GITHUB_ENV
-
-      - name: Build Battery Monitor
-        shell: msys2 {0}
-        run: make VERSION="$WB_VERSION" CHANNEL="$WB_CHANNEL"
-
-      - name: Test mouse driver, history and taskbar layout
-        shell: msys2 {0}
-        run: make test VERSION="$WB_VERSION" CHANNEL="$WB_CHANNEL"
-
-      - name: Install Inno Setup
-        shell: pwsh
-        run: choco install innosetup --no-progress -y
-
-      - name: Build installer and portable zip
-        shell: pwsh
-        run: |
-          ./installer/build-installer.ps1 -Version $env:WB_VERSION
+          ./installer/build-installer.ps1 -Version $env:VERSION
+          ./tests/check-release.ps1 -Version $env:VERSION
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BatteryMonitor
           path: dist/*
+          if-no-files-found: error
+          compression-level: 0
 
-  # Only this job can create a release, and only for version tags pushed by the maintainer. It makes a
-  # draft: the repository has immutable releases, so files can only be swapped (for the Authenticode-signed
-  # build) and SHA256SUMS.txt.sig added before publishing.
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,8 +67,21 @@ jobs:
         with:
           name: BatteryMonitor
           path: dist
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          draft: true
-          files: dist/*
-          body: "Battery Monitor for Finalmouse on Windows 11 x64. Keep History beside BatteryMonitor.exe."
+      - name: Publish verified Windows downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Battery Monitor $version" \
+            --notes "For Windows 11 x64 and Finalmouse UltralightX or Starlight X receivers.
+
+          **Recommended** — Download and run **BatteryMonitor-Setup-$version.exe**.
+          **Portable** — Extract **BatteryMonitor-$version-portable.zip** and keep the History folder beside BatteryMonitor.exe.
+
+          Both include .NET and WinUI for offline use. Hover over the percentage to see the battery chart, click for history, or right-click for alerts and startup. Exit any other battery monitor first.
+
+          These builds are unsigned. SHA256SUMS.txt contains checksums for both downloads." \
+            "BatteryMonitor-Setup-$version.exe" "BatteryMonitor-$version-portable.zip" SHA256SUMS.txt
