@@ -10,6 +10,7 @@
 #include <shellapi.h>
 #include <atomic>
 #include <memory>
+#include <string_view>
 
 namespace {
 using std::wstring;
@@ -50,16 +51,27 @@ wstring StartupCommand() {
     DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
     return n && n < MAX_PATH - 2 ? L"\"" + wstring(path) + L"\"" : L"";
 }
-bool StartsWithWindows() {
+bool StartsWithWindows(const wchar_t* name = kTitle) {
     wchar_t value[MAX_PATH]{};
     DWORD size = sizeof(value);
-    return RegGetValueW(HKEY_CURRENT_USER, kRun, L"WirelessBattery", RRF_RT_REG_SZ, nullptr, value, &size)
+    return RegGetValueW(HKEY_CURRENT_USER, kRun, name, RRF_RT_REG_SZ, nullptr, value, &size)
            == ERROR_SUCCESS && *value && !_wcsicmp(value, StartupCommand().c_str());
+}
+// Older portable copies used the upstream value name. Never move another app's entry.
+void MigrateStartup() {
+    constexpr auto oldName = L"WirelessBattery";
+    if (!StartsWithWindows(oldName)) return;
+    auto cmd = StartupCommand();
+    DWORD size = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, kRun, kTitle, RRF_RT_ANY, nullptr, nullptr, &size) == ERROR_FILE_NOT_FOUND &&
+        RegSetKeyValueW(HKEY_CURRENT_USER, kRun, kTitle, REG_SZ, cmd.c_str(),
+                        static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS) return;
+    if (StartsWithWindows()) RegDeleteKeyValueW(HKEY_CURRENT_USER, kRun, oldName);
 }
 void ToggleStartup() {
     auto cmd = StartupCommand();
-    LSTATUS result = StartsWithWindows() ? RegDeleteKeyValueW(HKEY_CURRENT_USER, kRun, L"WirelessBattery") :
-        cmd.empty() ? ERROR_FILENAME_EXCED_RANGE : RegSetKeyValueW(HKEY_CURRENT_USER, kRun, L"WirelessBattery",
+    LSTATUS result = StartsWithWindows() ? RegDeleteKeyValueW(HKEY_CURRENT_USER, kRun, kTitle) :
+        cmd.empty() ? ERROR_FILENAME_EXCED_RANGE : RegSetKeyValueW(HKEY_CURRENT_USER, kRun, kTitle,
             REG_SZ, cmd.c_str(), static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
     if (result != ERROR_SUCCESS)
         MessageBoxW(window, L"Windows could not save the startup setting.", kTitle, MB_ICONWARNING);
@@ -330,7 +342,10 @@ LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
-    if (args && !wcscmp(args, L"--quit")) {
+    // Some launchers append whitespace to the raw WinMain command line.
+    std::wstring_view option(args ? args : L"");
+    while (!option.empty() && (option.back() == L' ' || option.back() == L'\t')) option.remove_suffix(1);
+    if (option == L"--quit") {
         HWND existing = FindWindowW(kClass, kTitle);
         if (!existing) return 0;
         DWORD pid{};
@@ -342,11 +357,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
         CloseHandle(process);
         return result == WAIT_OBJECT_0 ? 0 : 1;
     }
-    previewOnLaunch = args && !wcscmp(args, L"--preview");
+    previewOnLaunch = option == L"--preview";
     HANDLE instance = CreateMutexW(nullptr, FALSE, L"Local\\WirelessBatteryTray");
     if (!instance) return 1;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(nullptr, L"Battery Monitor or BatteryHub is already running. Exit it from the taskbar before opening another copy.",
+        MessageBoxW(nullptr, L"A battery monitor is already running. Exit it from the taskbar before opening another copy.",
                     kTitle, MB_OK | MB_ICONINFORMATION);
         CloseHandle(instance);
         return 0;
@@ -369,6 +384,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
     notification = RegisterDeviceNotificationW(window, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
     threshold = static_cast<int>(Setting(L"FinalmouseAlert", Setting(L"DefaultAlertThreshold", 20)));
     if (!alerts::ValidOverride(threshold)) threshold = 20;
+    if (!packaged::IsPackaged()) MigrateStartup();
     seconds = std::clamp<DWORD>(Setting(L"PollIntervalSeconds", 60), 30, 3600);
     record = Setting(L"RecordBatteryHistory", 1) != 0;
     battery_history::Initialize(false);

@@ -26,7 +26,7 @@ if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).S
 if (-not $iscc) { throw "Inno Setup not found (https://jrsoftware.org/isdl.php)." }
 $isccArgs = @("/DAppVersion=$Version")
 if ($SignCommand) { $isccArgs += "/DSign", "/Ssign=$SignCommand" }
-& $iscc @isccArgs (Join-Path $PSScriptRoot "BatteryHub.iss")
+& $iscc @isccArgs (Join-Path $PSScriptRoot "BatteryMonitor.iss")
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed." }
 
 # Portable zip: same files, no installer.

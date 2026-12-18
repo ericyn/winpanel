@@ -1,7 +1,7 @@
 ; Inno Setup script for Battery Monitor (https://jrsoftware.org/isinfo.php).
 ; Per-user install by default: no administrator rights needed, installs to %LOCALAPPDATA%\Programs.
 ; Setup also offers "Install for all users" (Program Files, needs administrator rights).
-; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=1.2.3 installer\BatteryHub.iss).
+; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=1.2.3 installer\BatteryMonitor.iss).
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -13,8 +13,8 @@ AppId={{9884985B-99DA-436B-A13C-C7B14B5D9581}
 AppName=Battery Monitor
 AppVersion={#AppVersion}
 AppVerName=Battery Monitor {#AppVersion}
-AppPublisher=BatteryHub contributors
-AppCopyright=Copyright (C) 2026 BatteryHub contributors
+AppPublisher=Battery Monitor contributors
+AppCopyright=Copyright (C) 2026 Battery Monitor contributors
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Battery Monitor Setup
 VersionInfoProductName=Battery Monitor
@@ -93,13 +93,13 @@ begin
 end;
 
 { Leave other copies, user settings and battery history alone. }
-procedure RemoveOwnAutostart();
+procedure RemoveOwnAutostart(Name: String);
 var
   Value: String;
 begin
-  if RegQueryStringValue(HKCU, RunKey, 'WirelessBattery', Value) and
+  if RegQueryStringValue(HKCU, RunKey, Name, Value) and
      (CompareText(Value, InstalledRunValue()) = 0) then
-    RegDeleteValue(HKCU, RunKey, 'WirelessBattery');
+    RegDeleteValue(HKCU, RunKey, Name);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -107,14 +107,20 @@ begin
   if CurStep = ssPostInstall then
   begin
     if WizardIsTaskSelected('autostart') then
-      RegWriteStringValue(HKCU, RunKey, 'WirelessBattery', InstalledRunValue())
+    begin
+      if RegWriteStringValue(HKCU, RunKey, 'Battery Monitor', InstalledRunValue()) then
+        RemoveOwnAutostart('WirelessBattery');
+    end
     else
-      RemoveOwnAutostart();
+    begin
+      RemoveOwnAutostart('Battery Monitor');
+      RemoveOwnAutostart('WirelessBattery');
+    end;
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
-    RemoveOwnAutostart();
+    RemoveOwnAutostart('Battery Monitor');
 end;

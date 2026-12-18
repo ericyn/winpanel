@@ -1,4 +1,5 @@
 #include "widget.h"
+#include "strip_place.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -11,29 +12,18 @@
 #include <cmath>
 
 namespace widget {
-// ReadTaskbar(), optionally leaving out the battery strips themselves (to place one of them).
-bool ReadBar(HWND bar, strip_place::Taskbar& out, bool withStrips);
-void ApplyLeftSpot();
+bool ReadBar(HWND bar, strip_place::Taskbar& out);
+bool CoveredByOthers(HWND w);
+int FindMonitor(const std::vector<std::wstring>& ids, const std::wstring& choice);
 }
 
 namespace {
 
 HWND g_wnd, g_taskbar, g_notify, g_rebar;
-bool g_chartOn = true;  // the hover card's 24-hour chart (menu option)
 UINT g_clickMsg, g_hoverMsg;
 bool g_light, g_hover;
 bool g_background;  // opaque rounded plate behind the text, for transparent / restyled taskbars
-bool g_showPercentSign = true;  // '%' after numeric levels (menu option, PR #1386)
-widget::Style g_style = widget::Style::Icon;  // icon + %, compact (icon above %, PR #525) or ring (PR #110)
-bool g_animateCharging;  // charging icons fill green in a loop (menu option, PR #2463)
 bool g_vertical;    // the primary taskbar is docked left or right: one block per device, stacked (PR #321)
-bool g_makeRoom = true;  // step past other apps' widgets in the taskbar instead of covering them
-widget::VerticalPlace g_place = widget::VerticalPlace::Auto;  // where the column sits on such a taskbar (menu option)
-bool g_farLeft;     // at the left end of the taskbar instead of next to the clock (menu option)
-bool g_beforeApps;  // just left of Start / the first task button, centred taskbar (menu option, PR #760)
-bool g_afterApps;   // just right of the last task button ("next to the icons", menu option)
-int g_heightOffset; // content moved up (-) or down (+) on a horizontal taskbar, DPI-independent pixels (menu option)
-bool g_ringWhenCrowded = true;  // switch to the narrower ring style while the strip would cover task buttons
 bool g_autoRing;    // that switch is in effect right now
 int g_fullWidth;    // the strip's width in its chosen style, from the last paint without the automatic ring
 std::vector<WidgetItem> g_items;
@@ -44,7 +34,7 @@ int g_lastW = -1, g_lastDpi = 0, g_lastLeft = -1;
 // any taskbar. A copy of the strip follows the mouse (the strip itself is a child of its taskbar and can't leave
 // it). The drop is saved as WidgetAlong: where along the bar its centre sits (strip_place::AlongFraction), used on
 // every taskbar that shows the strip; it snaps to the nearest free spot there. Dropped on another monitor's
-// taskbar, the strip moves to that monitor (WidgetMonitor). The menu's position options clear WidgetAlong.
+// taskbar, the strip moves to that monitor (WidgetMonitor).
 bool g_pressed = false, g_dragging = false;
 POINT g_pressAt{};
 int g_grabDx = 0, g_grabDy = 0;
@@ -53,7 +43,7 @@ HWND g_dragBar;          // taskbar the dragged strip sits on
 bool g_dragVertical;     // ... and whether that bar is vertical
 int g_dragLen;           // the strip's size along that bar
 double g_grabFrac;       // where along the strip it was grabbed (0..1)
-int g_along = -2;        // WidgetAlong: 0..10000, -1 = none (the menu's placement), -2 = not read yet
+int g_along = -2;        // WidgetAlong: 0..10000, -1 = use the default placement, -2 = not read yet
 const wchar_t* kSettingsKey = L"Software\\WirelessBattery";
 
 int LoadAlong() {
@@ -96,7 +86,6 @@ bool g_primaryHidden = false;
 HWND g_dpiBar;  // while a mirror is painted or placed, Px() uses its taskbar's DPI
 
 const wchar_t* kClass = L"WirelessBatteryWidget";
-const wchar_t* kBridgeClass = L"Windows.UI.Composition.DesktopWindowContentBridge";
 
 int Dpi() {
     HWND bar = g_dpiBar ? g_dpiBar : g_taskbar;
@@ -124,48 +113,6 @@ static_assert(RecoverHorizontalWidgetX(-61, 59, 1707, 220, -1, 2) == 1426);   //
 static_assert(RecoverHorizontalWidgetX(1240, 80, 1707, 220, 900, 2) == 1240);// normal unchanged
 static_assert(RecoverHorizontalWidgetX(1720, 80, 1707, 220, -1, 2) == 1405); // right overflow
 static_assert(RecoverHorizontalWidgetX(-50, 120, 100, 0, -1, 2) == 0);        // too wide
-
-// Windows 11, left / right taskbar, "Bottom" place: the taskbar's XAML content (task buttons and tray) lives
-// in one child window that fills the bar. Making that window `reserve` pixels shorter moves all of its
-// content up by as much and leaves the bottom of the bar free for the column, so nothing is covered.
-// Explorer gives the window its full height back on its own layout passes, so Reposition() re-applies
-// this; 0 restores it. Only a window we shortened ourselves is ever restored.
-bool g_reserved;
-// The freed strip shows the bare taskbar window, which is not the colour the taskbar's content is drawn
-// in (acrylic, or whatever a taskbar theme sets), so the column would sit on a visible band. While the
-// bottom place is used, the column is filled with the colour found just above it instead.
-bool g_fill;
-COLORREF g_fillColor;
-
-// Reads the taskbar's colour from three points on the row just above `screenTop`. Fails when they differ
-// (text or an icon is there, e.g. before the content has moved up), so a glyph's colour is never taken.
-bool SampleBarColor(const RECT& bar, int screenTop, COLORREF& out) {
-    HDC dc = GetDC(nullptr);
-    int w = bar.right - bar.left, y = screenTop - Px(4);
-    COLORREF c[3];
-    for (int i = 0; i < 3; i++) c[i] = GetPixel(dc, bar.left + w * (i + 1) / 4, y);
-    ReleaseDC(nullptr, dc);
-    auto differs = [](COLORREF a, COLORREF b, int tol) {
-        return abs(GetRValue(a) - GetRValue(b)) > tol || abs(GetGValue(a) - GetGValue(b)) > tol ||
-               abs(GetBValue(a) - GetBValue(b)) > tol;
-    };
-    for (COLORREF v : c)
-        if (v == CLR_INVALID || differs(v, c[1], 10)) return false;
-    out = c[1];
-    return true;
-}
-
-void ReserveBottom(int reserve) {
-    HWND bridge = g_taskbar && IsWindow(g_taskbar) ? FindWindowExW(g_taskbar, nullptr, kBridgeClass, nullptr) : nullptr;
-    if (!bridge || (!reserve && !g_reserved)) { g_reserved = false; return; }
-    RECT client{}, br{};
-    GetClientRect(g_taskbar, &client);
-    GetWindowRect(bridge, &br);
-    int want = client.bottom - reserve;
-    if (want > 0 && br.bottom - br.top != want)
-        SetWindowPos(bridge, nullptr, 0, 0, br.right - br.left, want, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    g_reserved = reserve > 0;
-}
 
 // Windows 11 puts the Widgets (weather) button right next to the tray when the taskbar is
 // left-aligned (start-aligned on right-to-left Windows). It is XAML, so only UI Automation knows
@@ -197,8 +144,6 @@ struct Span {
     RECT widgets{};          // bounding rectangle of WidgetsButton (screen coords)
     bool hasTasks = false;
     int tasksRight = 0;      // right (bottom) edge of the last task button before the clock (screen x / y)
-    bool hasFirst = false;
-    int firstLeft = 0;       // left edge of the leftmost Start or task button (screen x), for the far-left spot
     // Right-to-left taskbars (Arabic, Hebrew; from PR #2853): the clock sits at the left end, so the strip
     // goes right of it. clockRight is the clock area's right edge, rtlTasksLeft the left edge of the
     // nearest task button to its right (horizontal bars only).
@@ -206,7 +151,7 @@ struct Span {
     int clockRight = 0;
     bool hasRtlTasks = false;
     int rtlTasksLeft = 0;
-    // Everything from Start to the last task button, along the bar (any direction), for ReadTaskbar().
+    // Span of the Start button and pinned or running apps.
     bool hasApps = false;
     int appsLo = 0, appsHi = 0;
 };
@@ -217,8 +162,7 @@ int Lo(const RECT& r, bool vertical) { return vertical ? r.top : r.left; }
 int Hi(const RECT& r, bool vertical) { return vertical ? r.bottom : r.right; }
 std::vector<Span> g_spans;   // guarded by g_wbLock
 bool g_wbMirrors;            // guarded by g_wbLock: measure secondary taskbars too
-bool g_wbFarLeft;            // guarded by g_wbLock: measure the primary taskbar too (far-left spot)
-std::vector<HWND> g_wbExtra; // guarded by g_wbLock: taskbars another strip sits on (widget::MeasureTaskbars)
+bool g_measurePrimary;       // measure the primary taskbar after dragging the strip
 
 IUIAutomationCondition* StringCondition(IUIAutomation* uia, PROPERTYID prop, const wchar_t* value) {
     VARIANT v;
@@ -287,10 +231,6 @@ Span MeasureSpan(IUIAutomation* uia, HWND bar) {
     }
     if (IUIAutomationCondition* task = StringCondition(uia, UIA_ClassNamePropertyId, L"Taskbar.TaskListButtonAutomationPeer")) {
         forEachRect(task, [&](const RECT& r) {
-            if (!s.hasFirst || r.left < s.firstLeft) {
-                s.firstLeft = r.left;
-                s.hasFirst = true;
-            }
             s.appsLo = s.hasApps ? std::min(s.appsLo, Lo(r, v)) : Lo(r, v);
             s.appsHi = s.hasApps ? std::max(s.appsHi, Hi(r, v)) : Hi(r, v);
             s.hasApps = true;
@@ -313,10 +253,6 @@ Span MeasureSpan(IUIAutomation* uia, HWND bar) {
         RECT r{};
         if (SUCCEEDED(root->FindFirst(TreeScope_Descendants, start, &el)) && el &&
             SUCCEEDED(el->get_CurrentBoundingRectangle(&r)) && inBar(r)) {
-            if (!s.hasFirst || r.left < s.firstLeft) {
-                s.firstLeft = r.left;
-                s.hasFirst = true;
-            }
             s.appsLo = s.hasApps ? std::min(s.appsLo, Lo(r, v)) : Lo(r, v);
             s.appsHi = s.hasApps ? std::max(s.appsHi, Hi(r, v)) : Hi(r, v);
             s.hasApps = true;
@@ -399,11 +335,9 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
     IUIAutomationElement* btn = nullptr;
     HWND btnBar = nullptr;
     bool column = false;  // vertical XAML taskbar: its task buttons come and go, so look more often
-    bool extra = false;   // another strip (Now Playing) wants taskbars measured
     for (;;) {
-        // No widget (tray-icon mode) and nothing else to measure: sleep until there is.
+        // Sleep until Explorer can host the strip again.
         DWORD wait = btnBar ? (column ? 1500 : 5000) : INFINITE;
-        if (extra) wait = std::min<DWORD>(wait, 2000);  // its spot depends on task buttons that come and go
         WaitForSingleObject(g_wbWake, wait);
         AcquireSRWLockShared(&g_wbLock);
         HWND bar = g_wbTaskbar;
@@ -411,12 +345,6 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
         if (btn && bar != btnBar) { btn->Release(); btn = nullptr; }
         btnBar = bar;
         RECT r{};
-        AcquireSRWLockShared(&g_wbLock);
-        std::vector<HWND> extraBars = g_wbExtra;
-        ReleaseSRWLockShared(&g_wbLock);
-        extra = !extraBars.empty();
-        if (!uia && extra)
-            CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), (void**)&uia);
         if (bar && IsWindow(bar)) {
             if (!uia)
                 CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), (void**)&uia);
@@ -441,18 +369,14 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
             }
         }
         AcquireSRWLockShared(&g_wbLock);
-        bool mirrors = g_wbMirrors, farLeft = g_wbFarLeft;
+        bool mirrors = g_wbMirrors, primary = g_measurePrimary;
         ReleaseSRWLockShared(&g_wbLock);
         std::vector<Span> spans;
-        if (bar && farLeft && uia && IsWindow(bar) && IsXamlTaskbar(bar)) spans.push_back(MeasureSpan(uia, bar));
+        if (bar && primary && uia && IsWindow(bar) && IsXamlTaskbar(bar)) spans.push_back(MeasureSpan(uia, bar));
         if (bar && mirrors && uia)
             for (HWND t = FindWindowExW(nullptr, nullptr, L"Shell_SecondaryTrayWnd", nullptr); t;
                  t = FindWindowExW(nullptr, t, L"Shell_SecondaryTrayWnd", nullptr))
                 if (IsXamlTaskbar(t)) spans.push_back(MeasureSpan(uia, t));  // Windows 10 bars have real child windows
-        for (HWND t : extraBars)
-            if (uia && IsWindow(t) && IsXamlTaskbar(t) &&
-                std::none_of(spans.begin(), spans.end(), [t](const Span& s) { return s.bar == t; }))
-                spans.push_back(MeasureSpan(uia, t));
         Column col;
         column = bar && uia && IsWindow(bar) && IsVerticalBar(bar) && IsXamlTaskbar(bar);
         if (column) col = MeasureColumn(uia, bar);
@@ -478,8 +402,10 @@ void StartLookupThread() {
 }
 
 void WatchWidgetsButton(HWND taskbar) {
+    const bool dragged = taskbar && LoadAlong() >= 0;
     AcquireSRWLockExclusive(&g_wbLock);
     g_wbTaskbar = taskbar;
+    g_measurePrimary = dragged;
     ReleaseSRWLockExclusive(&g_wbLock);
     StartLookupThread();
     if (g_wbWake) SetEvent(g_wbWake);
@@ -491,49 +417,6 @@ RECT WidgetsButtonRect() {
     RECT r = g_wbRectBar && g_wbRectBar == g_wbTaskbar ? g_wbRect : RECT{};
     ReleaseSRWLockShared(&g_wbLock);
     return r;
-}
-
-// Screen x for a strip `width` wide at the left end of a Windows 11 taskbar, right of the Widgets button
-// when that sits there (centred taskbar). False while the taskbar is not measured yet, or when the Start or
-// task buttons reach into the spot (left-aligned taskbar, many open windows): the strip then stays next to
-// the clock rather than cover a button.
-bool FarLeftX(HWND bar, int width, int& x) {
-    RECT br{};
-    if (width <= 0 || !GetWindowRect(bar, &br)) return false;
-    bool ok = false;
-    AcquireSRWLockShared(&g_wbLock);
-    for (const auto& s : g_spans)
-        if (s.bar == bar && s.measured && g_afterApps) {
-            // Next to the icons: right after the last task button (or Start), clear of the Widgets button and clock.
-            if (!s.hasTasks && !s.hasFirst) continue;
-            x = (s.hasTasks ? s.tasksRight : s.firstLeft) + Px(4);
-            int limit = s.hasClock ? s.clockLeft : (int)br.right;
-            if (s.hasWidgets && s.widgets.left >= x) limit = std::min(limit, (int)s.widgets.left);
-            ok = x + width + Px(4) <= limit;
-        } else if (s.bar == bar && s.measured && s.hasFirst && g_beforeApps) {
-            // Right next to the taskbar apps (PR #760): just left of Start, or left of the Widgets button
-            // when that sits between the free space and Start. Needs room between the bar's edge and them.
-            int edge = s.firstLeft;
-            if (s.hasWidgets && s.widgets.right <= s.firstLeft && s.widgets.right + Px(4) >= s.firstLeft - width - Px(4))
-                edge = s.widgets.left;
-            x = edge - width - Px(4);
-            ok = x >= br.left + Px(4);
-        } else if (s.bar == bar && s.measured && s.hasFirst) {
-            x = br.left + Px(4);
-            if (s.hasWidgets && s.widgets.left < x + width + Px(4) && s.widgets.right > x) x = s.widgets.right + Px(4);
-            ok = x + width + Px(4) <= s.firstLeft;
-            if (!ok && s.hasTasks) {
-                // No room before Start (left-aligned taskbar, from PR #2519): take the first free spot from the
-                // left instead, right after the task buttons, as long as it stays clear of the Widgets button
-                // and the clock. Only when that does not fit either does the strip go back next to the clock.
-                x = s.tasksRight + Px(4);
-                int limit = s.hasClock ? s.clockLeft : (int)br.right;
-                if (s.hasWidgets && s.widgets.left >= x) limit = std::min(limit, (int)s.widgets.left);
-                ok = x + width + Px(4) <= limit;
-            }
-        }
-    ReleaseSRWLockShared(&g_wbLock);
-    return ok;
 }
 
 constexpr wchar_t kMouse = 0xE962;
@@ -650,10 +533,8 @@ struct Canvas {
         int ob = c.b * a / 255 + db * inv / 255;
         px[y * w + x] = ((DWORD)oa << 24) | ((DWORD)orr << 16) | ((DWORD)og << 8) | (DWORD)ob;
     }
-    // rowsFrom / rowsTo: only those rows of the mask (the charging fill animation draws part of an icon).
-    void Draw(const Mask& m, int x, int y, Rgb c, int alpha, int rowsTo = -1, int rowsFrom = 0) {
-        if (rowsTo < 0 || rowsTo > m.h) rowsTo = m.h;
-        for (int j = std::max(0, rowsFrom); j < rowsTo; j++)
+    void Draw(const Mask& m, int x, int y, Rgb c, int alpha) {
+        for (int j = 0; j < m.h; j++)
             for (int i = 0; i < m.w; i++) Blend(x + i, y + j, c, m.a[j * m.w + i] * alpha / 255);
     }
 };
@@ -667,8 +548,7 @@ struct Piece {
     int bx = 0, by = 0;
     int barPct = -1;  // >= 0: thin level bar under the text
     Rgb barColor{};
-    int px = INT_MIN, py = 0;  // fixed top-left position (stacked and vertical layouts); INT_MIN = flow left to right
-    bool charging = false;  // animated fill (PR #2463)
+    int px = INT_MIN, py = 0;  // explicit coordinates for a vertical taskbar
     int item = -1;    // index in g_items of the device this piece belongs to (finds the device under the mouse)
 };
 
@@ -700,12 +580,6 @@ void RingMasks(int w, int h, int d, double stroke, double fraction, Mask& track,
         }
 }
 
-// Three arrangements of the same pieces:
-//  * normal: "[icon] 30%  [icon] 93%" in one row (unchanged default)
-//  * stacked (menu option, from PR #525): each device's icon above its percentage, to save width;
-//    used only when the taskbar is tall enough, otherwise the normal row
-//  * vertical (left / right taskbar, from PR #321): one device per row block, stacked top to bottom
-// `width` and `height` return the strip's size; in the vertical layout the width is the bar's.
 std::wstring MonitorId(HWND bar);
 
 // `monitor`: the id of the monitor whose taskbar is drawn; devices hidden on it are left out (empty: none are).
@@ -717,8 +591,7 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
     HFONT icons = MakeFont(Px(16), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT bolt = MakeFont(Px(11), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT text = MakeFont(Px(13), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI", Px(12));
-    // Ring style (PR #110) is drawn in the normal one-row layout only; stacked and vertical keep the text.
-    const bool ring = (g_style == widget::Style::Ring || g_autoRing) && barH <= barW;
+    const bool ring = g_autoRing && barH <= barW;
     HFONT ringIcons = ring ? MakeFont(Px(14), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets") : nullptr;  // ~60% of the space inside the ring
 
     std::vector<Piece> out;
@@ -764,16 +637,10 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
         const size_t first = glyph;  // every piece of this device, for the hover card
         slots.push_back({ (int)glyph, (int)glyph + 1, mark ? (int)glyph + 2 : -1 });
         Piece icon{ RenderMask(std::wstring(1, kMouse), icons, g_light), fg, a, Px(5) };
-        icon.charging = g_animateCharging && it.charging && !it.full;
         out.push_back(std::move(icon));
-        std::wstring t = it.percent >= 0 ? std::to_wstring(it.percent) + (g_showPercentSign ? L"%" : L"") : L"?";
+        std::wstring t = it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
         Piece label{ RenderMask(t, text, g_light), tc, a, mark ? Px(2) : 0 };
-        if (g_style == widget::Style::CompactBar && it.percent >= 0) {
-            // Bar only: no number, just room for the bar as wide as the icon (its height adds nothing).
-            label.m = Mask{};
-            label.m.w = out[glyph].m.w;
-        }
-        if (it.percent >= 0 && g_style != widget::Style::CompactPercent) {  // compact with the number: no bar
+        if (it.percent >= 0) {
             label.barPct = it.percent;
             // Match the number except when charging.
             label.barColor = it.charging && !it.full ? charge : it.low ? red : tc;
@@ -789,21 +656,8 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
     if (ringIcons) DeleteObject(ringIcons);
 
     height = barH;
-    const int rowGap = Px(2);
     const int barRoom = Px(3) + std::max(2, Px(2));  // space for the level bar under the text
-    int iconH = 0, textH = 0;
-    bool hasBar = false;
-    for (const Slot& s : slots) {
-        iconH = std::max(iconH, out[s.icon].m.h);
-        textH = std::max(textH, out[s.label].m.h);
-        hasBar |= out[s.label].barPct >= 0;
-    }
     bool vertical = barH > barW;  // per bar: a secondary taskbar can be docked differently from the main one
-    const int stackedBarRoom = hasBar ? barRoom : 0;
-    const int stackedPadding = Px(2);  // Minimum space above and below the stack (small: fits 40 px taskbars).
-    bool compact = g_style == widget::Style::CompactPercent || g_style == widget::Style::CompactBar;
-    bool stacked = !vertical && compact && !slots.empty() &&
-                   barH >= iconH + rowGap + textH + stackedBarRoom + 2 * stackedPadding;
     if (vertical) {
         // One block per device, centred in the bar's width: icon, then the percentage (and bolt) under it.
         // Spaced like the notification area's own icons, so the column reads as part of it.
@@ -842,28 +696,6 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
         height = y - blockGap + pad;
         return out;
     }
-    if (stacked) {
-        // Icon on top (bolt to its right), percentage centred under it; the pair centred in the bar's height.
-        int top = (barH - (iconH + rowGap + textH + stackedBarRoom)) / 2;
-        int x = Px(8);
-        for (const Slot& s : slots) {
-            Piece& ic = out[s.icon];
-            Piece& lb = out[s.label];
-            int boltW = s.bolt >= 0 ? Px(2) + out[s.bolt].m.w : 0;
-            int slotW = std::max(ic.m.w + boltW, lb.m.w);
-            ic.px = x + (slotW - ic.m.w - boltW) / 2;
-            ic.py = top + (iconH - ic.m.h) / 2;
-            if (s.bolt >= 0) {
-                out[s.bolt].px = ic.px + ic.m.w + Px(2);
-                out[s.bolt].py = top + (iconH - out[s.bolt].m.h) / 2;
-            }
-            lb.px = x + (slotW - lb.m.w) / 2;
-            lb.py = top + iconH + rowGap;
-            x += slotW + Px(10);
-        }
-        width = x - Px(10) + Px(8);
-        return out;
-    }
     width = Px(8) * 2;
     for (auto& p : out)
         if (p.anchor < 0) width += p.m.w + p.gapAfter;
@@ -890,9 +722,6 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
     // Nearly transparent background so the whole strip receives mouse input,
     // plus a rounded hover highlight like the system tray icons have.
     DWORD clear = 0x01000000;
-    if (wnd == g_wnd && g_fill)  // bottom place on a vertical taskbar: continue the taskbar's colour
-        clear = 0xFF000000 | ((DWORD)GetRValue(g_fillColor) << 16) | ((DWORD)GetGValue(g_fillColor) << 8) |
-                GetBValue(g_fillColor);
     for (auto& p : cv.px) p = clear;
     auto roundRect = [&](int inset, int r, Rgb c, int a) {
         for (int y = inset; y < H - inset; y++)
@@ -910,21 +739,18 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
 
     int x = Px(8);
     Rgb track = g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
-    // "Height on the taskbar": the content moves up or down inside the full-height strip (horizontal bars only).
-    const bool verticalBar = bar.bottom - bar.top > bar.right - bar.left;
-    const int shift = verticalBar ? 0 : std::clamp(Px(g_heightOffset), -H / 3, H / 3);
     std::vector<int> xs(pieces.size()), ys(pieces.size());
     for (size_t i = 0; i < pieces.size(); i++) {
         const Piece& p = pieces[i];
         if (p.anchor < 0) {
-            bool fixed = p.px != INT_MIN;  // stacked / vertical layout: Layout() placed it
+            bool fixed = p.px != INT_MIN;
             xs[i] = fixed ? p.px : x;
-            ys[i] = (fixed ? p.py : (H - p.m.h) / 2) + shift;
+            ys[i] = fixed ? p.py : (H - p.m.h) / 2;
             if (p.barPct >= 0) {
                 // The bar spans the text's width, like Synapse's battery bar; in the row layout text and bar
                 // are centred together.
                 int bh = std::max(2, Px(2)), gap = Px(3);
-                if (!fixed) ys[i] = (H - (p.m.h + gap + bh)) / 2 + shift;
+                if (!fixed) ys[i] = (H - (p.m.h + gap + bh)) / 2;
                 int by = ys[i] + p.m.h + gap;
                 int fill = std::max(p.barPct > 0 ? 1 : 0, (p.barPct * p.m.w + 50) / 100);
                 for (int yy = by; yy < by + bh; yy++)
@@ -939,18 +765,7 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
                 for (int ox = -1; ox <= 1; ox++)
                     if (ox || oy) cv.Draw(p.m, xs[i] + ox, ys[i] + oy, barColor, 255);
         }
-        if (p.charging) {
-            // Green fills the icon bottom to top, then drains from the bottom: a 2.4 s loop that ignores the
-            // level (the percentage and bar show that). The empty part stays in the normal colour, a bit dimmer.
-            Rgb green = g_light ? Rgb{ 0, 160, 40 } : Rgb{ 30, 230, 80 };
-            double t = (GetTickCount64() % 2400) / 2400.0;
-            int head = t < 0.5 ? (int)(p.m.h * t * 2) : p.m.h;
-            int tail = t < 0.5 ? 0 : (int)(p.m.h * (t - 0.5) * 2);
-            cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha * 80 / 100);
-            cv.Draw(p.m, xs[i], ys[i], green, p.alpha, p.m.h - tail, p.m.h - head);
-        } else {
-            cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha);
-        }
+        cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha);
     }
 
     // Where each device sits, for the hover card: the span of its pieces, widened to meet its neighbours.
@@ -1059,16 +874,14 @@ void HideMirror(Mirror& m) {
 // The window's own visible flag (IsWindowVisible() is also false while the taskbar itself is hidden).
 bool Shown(HWND w) { return (GetWindowLongW(w, GWL_STYLE) & WS_VISIBLE) != 0; }
 
-bool IsDisplayFusionTaskbar(HWND w);
-
 // Where a strip `size` big goes on `bar` while it has a dragged spot (WidgetAlong), in screen coordinates: as near
 // to that spot as it fits without covering the tray, the taskbar apps or another widget. False with no dragged spot,
-// or when nothing fits (the strip then goes where the menu's placement puts it).
+// or when nothing fits, in which case we fall back to the tray edge.
 bool DraggedRect(HWND bar, SIZE size, RECT& out) {
     if (LoadAlong() < 0 || size.cx <= 0 || size.cy <= 0) return false;
     strip_place::Taskbar t;
     // Not measured yet (the clock, or Windows 11's task buttons): wait rather than cover them.
-    if (!widget::ReadBar(bar, t, false) || !t.hasTray || (IsXamlTaskbar(bar) && !t.hasApps)) return false;
+    if (!widget::ReadBar(bar, t) || !t.hasTray || (IsXamlTaskbar(bar) && !t.hasApps)) return false;
     const int barThick = t.vertical ? t.bar.right - t.bar.left : t.bar.bottom - t.bar.top;
     const int length = t.vertical ? size.cy : size.cx, thick = std::min<int>(barThick, t.vertical ? size.cx : size.cy);
     const UINT dpi = GetDpiForWindow(bar);
@@ -1186,11 +999,6 @@ void PositionMirror(Mirror& m) {
         Hi(tr, !v) > Lo(bar, !v) && Lo(tr, !v) < Hi(bar, !v)) {
         right = Lo(tr, v);
         known = true;
-    } else if (IsDisplayFusionTaskbar(m.bar)) {
-        // DisplayFusion draws its buttons and clock itself (no child windows to measure): stay clear of the
-        // clock and "show desktop" area at the end of the bar (the SecondaryTaskbarOffset value fine-tunes it).
-        right = Hi(bar, v) - Px(v ? 72 : 96);
-        known = true;
     } else if (!IsXamlTaskbar(m.bar)) {  // Windows 10: the clock is a real child window (absent when it is turned off)
         HWND clock = FindWindowExW(m.bar, nullptr, L"ClockButton", nullptr);
         RECT cr{};
@@ -1221,11 +1029,9 @@ void PositionMirror(Mirror& m) {
     if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\WirelessBattery", L"SecondaryTaskbarOffset", RRF_RT_REG_DWORD, nullptr, &offset, &sz) ==
         ERROR_SUCCESS)
         right -= Px((int)offset);
-    int left = right - length - Px(2), farX = 0;
-    bool atFarLeft = !v && (g_farLeft || g_beforeApps || g_afterApps) && FarLeftX(m.bar, m.size.cx, farX);  // horizontal bars only
-    if (atFarLeft) left = farX;
+    int left = right - length - Px(2);
     g_dpiBar = nullptr;
-    if (!atFarLeft && (!known || length <= 0 || left < minLeft)) { HideMirror(m); return; }
+    if (!known || length <= 0 || left < minLeft) { HideMirror(m); return; }
     POINT p = v ? POINT{ bar.left, left } : POINT{ left, bar.top };
     ScreenToClient(m.bar, &p);
     int along = v ? p.y : p.x;
@@ -1256,51 +1062,11 @@ void SetMeasureMirrors(bool on) {
     if (changed && on && g_wbWake) SetEvent(g_wbWake);  // measure the new taskbar now, not in 5 s
 }
 
-// DisplayFusion (opt-in, untested without DisplayFusion): its own taskbars on the other monitors are top-level
-// windows of class "DFTaskbar:<GUID>" (a new GUID each time DisplayFusion starts; its start button is
-// "DFTaskbarStartButtonV2:<GUID>") in DisplayFusion.exe, docked to the monitor's edge as app bars.
-bool g_displayFusion = false;
-
-bool IsDisplayFusionTaskbar(HWND w) {
-    wchar_t cls[64] = {};
-    if (!GetClassNameW(w, cls, ARRAYSIZE(cls)) || wcsncmp(cls, L"DFTaskbar:", 10)) return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(w, &pid);
-    HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
-    if (!p) return false;
-    wchar_t path[MAX_PATH] = {};
-    DWORD n = MAX_PATH;
-    bool ok = QueryFullProcessImageNameW(p, 0, path, &n);
-    CloseHandle(p);
-    if (!ok) return false;
-    const wchar_t* exe = wcsrchr(path, L'\\');
-    return !_wcsicmp(exe ? exe + 1 : path, L"DisplayFusion.exe");
-}
-
-// DisplayFusion's visible taskbars. Only looked for while that option is on (or `always`, for the menu).
-std::vector<HWND> DisplayFusionTaskbars(bool always = false) {
-    std::vector<HWND> out;
-    if (!g_displayFusion && !always) return out;
-    EnumWindows([](HWND w, LPARAM lp) -> BOOL {
-        if (IsWindowVisible(w) && IsDisplayFusionTaskbar(w)) reinterpret_cast<std::vector<HWND>*>(lp)->push_back(w);
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&out));
-    return out;
-}
-
 std::vector<HWND> SecondaryTaskbars() {
     std::vector<HWND> out;
     for (HWND t = FindWindowExW(nullptr, nullptr, L"Shell_SecondaryTrayWnd", nullptr); t;
          t = FindWindowExW(nullptr, t, L"Shell_SecondaryTrayWnd", nullptr)) {
         if (IsWindowVisible(t)) out.push_back(t);  // horizontal or vertical: PositionMirror handles both
-    }
-    // DisplayFusion's taskbars count as secondary ones, except on a monitor that already has a Windows taskbar
-    // (the main one, or Windows' own secondary taskbar left on), so no monitor gets two strips.
-    for (HWND d : DisplayFusionTaskbars()) {
-        HMONITOR mon = MonitorFromWindow(d, MONITOR_DEFAULTTONULL);
-        bool taken = !mon || (g_taskbar && MonitorFromWindow(g_taskbar, MONITOR_DEFAULTTONULL) == mon);
-        for (HWND t : out) taken |= MonitorFromWindow(t, MONITOR_DEFAULTTONULL) == mon;
-        if (!taken) out.push_back(d);
     }
     return out;
 }
@@ -1331,31 +1097,12 @@ std::wstring MonitorModel(const std::wstring& id) {
     return b == std::wstring::npos ? L"" : id.substr(a, b - a);
 }
 
-// "Display 3 (right)": the number Windows gives the display and where it sits next to the main one.
-std::wstring MonitorLabel(HWND bar) {
-    MONITORINFOEXW mi{}, pm{};
-    mi.cbSize = pm.cbSize = sizeof(MONITORINFOEXW);
-    HMONITOR mon = MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST);
-    if (!GetMonitorInfoW(mon, &mi)) return L"Other monitor";
-    std::wstring dev = mi.szDevice;
-    size_t d = dev.find(L"DISPLAY");
-    std::wstring label = d != std::wstring::npos ? L"Display " + dev.substr(d + 7) : L"Other monitor";
-    POINT origin{ 0, 0 };
-    if (GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &pm)) {
-        int dx = (mi.rcMonitor.left + mi.rcMonitor.right - pm.rcMonitor.left - pm.rcMonitor.right) / 2;
-        int dy = (mi.rcMonitor.top + mi.rcMonitor.bottom - pm.rcMonitor.top - pm.rcMonitor.bottom) / 2;
-        label += std::wstring(L" (") + (abs(dx) >= abs(dy) ? (dx < 0 ? L"left" : L"right") : (dy < 0 ? L"above" : L"below")) + L")";
-    }
-    return label;
-}
-
 // Hides or shows the strip on the main taskbar (it keeps running, just out of sight).
 void SetPrimaryHidden(bool hide) {
     if (hide == g_primaryHidden || !g_wnd) return;
     g_primaryHidden = hide;
     if (hide) {
         ShowWindow(g_wnd, SW_HIDE);
-        ReserveBottom(0);
         if (g_rebar && IsWindow(g_rebar)) {  // Windows 10: give the task buttons their full width back
             RECT r;
             GetClientRect(g_taskbar, &r);
@@ -1419,8 +1166,7 @@ HWND g_cardStrip;      // strip the card was opened from (primary or a mirror)
 int g_hoverItem = -1;  // device under the mouse
 constexpr int kCardMessage = -2;
 constexpr UINT_PTR kCardTimer = 1;
-constexpr UINT_PTR kChargeTimer = 2;  // repaints the charging fill animation every 100 ms
-constexpr UINT_PTR kPreviewTimer = 3;
+constexpr UINT_PTR kPreviewTimer = 2;
 constexpr UINT kCardDelayMs = 400;
 const wchar_t* kCardClass = L"WirelessBatteryCard";
 
@@ -1635,7 +1381,7 @@ void ShowCard(HWND strip, int item) {
         }
         // chart: the recorded levels of the last 24 hours, then the forecast down to empty (dashed)
         forecastHours = it.percent > 0 ? it.hoursLeft : -1;
-        if (g_chartOn && it.percent >= 0 && (!it.trend.empty() || forecastHours > 0)) {
+        if (it.percent >= 0 && (!it.trend.empty() || forecastHours > 0)) {
             y += Px(8);
             Mask cap = RenderLine((forecastHours > 0 ? L"Last 24 hours and forecast" : L"Last 24 hours"), body);
             lines.push_back({ std::move(cap), sub, pad, y });
@@ -1900,23 +1646,16 @@ void Drop(bool commit) {
         // and a vertical bar, it centres on the mouse.
         int along = t.vertical ? c.y : c.x;
         int centre = t.vertical == g_dragVertical ? along + (int)std::lround((0.5 - g_grabFrac) * g_dragLen) : along;
-        // Snap to the nearest spot that is free of the Now Playing strip too, and save that: the battery strip never
-        // steps around Now Playing afterwards (Now Playing steps around it), so a drop on top of it would push it away.
+        // Save the closest free position on the destination taskbar.
         strip_place::Taskbar bars;
-        if (t.vertical == g_dragVertical && widget::ReadBar(target, bars, false)) {
+        if (t.vertical == g_dragVertical && widget::ReadBar(target, bars)) {
             const UINT src = GetDpiForWindow(g_dragBar), dst = GetDpiForWindow(target);
             const int dpi = dst ? (int)dst : 96;
             const int len = MulDiv(g_dragLen, dpi, src ? (int)src : 96);
             const int thick = t.vertical ? br.right - br.left : br.bottom - br.top;
-            std::vector<strip_place::Rect> keep;
-            for (HWND np = FindWindowExW(target, nullptr, L"WirelessBatteryNowPlaying", nullptr); np;
-                 np = FindWindowExW(target, np, L"WirelessBatteryNowPlaying", nullptr)) {
-                RECT r{};
-                if (IsWindowVisible(np) && GetWindowRect(np, &r) && r.right > r.left) keep.push_back({ r.left, r.top, r.right, r.bottom });
-            }
-            // Now Playing keeps 4 px from its neighbours; 3 px more cover the saved fraction's rounding.
-            int snapped = 0;
-            if (strip_place::DropCentre(bars, keep, MulDiv(4, dpi, 96) + 3, centre, len, thick, MulDiv(2, dpi, 96), snapped)) centre = snapped;
+            strip_place::Rect snapped;
+            if (strip_place::PlaceNear(bars, centre, len, thick, MulDiv(2, dpi, 96), snapped))
+                centre = t.vertical ? (snapped.top + snapped.bottom) / 2 : (snapped.left + snapped.right) / 2;
         }
         SaveAlong(strip_place::AlongFraction(t, centre));
         // Dropped on another monitor's taskbar: the strip moves there (only that monitor shows it).
@@ -1928,7 +1667,7 @@ void Drop(bool commit) {
                                 (DWORD)((choice.size() + 1) * sizeof(wchar_t)));
             }
         }
-        widget::ApplyLeftSpot();  // measure the taskbar apps on the main taskbar too
+        WatchWidgetsButton(g_taskbar);
     }
     g_dragBar = nullptr;
     g_lastLeft = -1;  // settle at the (new) spot
@@ -1986,9 +1725,6 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             } else if (wp == kPreviewTimer) {
                 KillTimer(h, kPreviewTimer);
                 if (g_cardStrip == h && !g_hover) HideCard();
-            } else if (wp == kChargeTimer) {
-                PaintAll();
-                widget::Reposition();
             }
             return 0;
         case WM_MOUSELEAVE:
@@ -2096,6 +1832,13 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, UINT hoverMsg, bool l
     g_wnd = CreateWindowExW(exStyle, kClass, L"", style, 0, 0, 1, 1, g_taskbar, nullptr, inst, nullptr);
     if (!g_wnd) { g_taskbar = nullptr; return false; }
     SetSummary(g_wnd);
+    if (LoadAlong() >= 0) {
+        wchar_t monitor[512]{};
+        DWORD bytes = sizeof(monitor);
+        if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"WidgetMonitor", RRF_RT_REG_SZ,
+                         nullptr, monitor, &bytes) == ERROR_SUCCESS && *monitor)
+            g_choice = monitor;
+    }
     WatchWidgetsButton(g_taskbar);
     g_lastDpi = Dpi();
     Paint();
@@ -2112,8 +1855,6 @@ void Destroy() {
         PostMessageW(g_taskbar, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right, r.bottom));
     }
     g_rebar = nullptr;
-    ReserveBottom(0);  // give the taskbar its full height back
-    g_fill = false;
     for (auto& m : g_mirrors) DestroyMirror(m);
     g_mirrors.clear();
     SetMeasureMirrors(false);
@@ -2155,22 +1896,6 @@ bool Alive() {
     return now - hiddenSince < 2000;
 }
 
-// The 100 ms repaint runs only while the animation is on and something is charging.
-void UpdateChargeTimer() {
-    if (!g_wnd) return;
-    bool any = false;
-    for (const auto& it : g_items) any |= it.charging && !it.full;
-    if (g_animateCharging && any) SetTimer(g_wnd, kChargeTimer, 100, nullptr);
-    else KillTimer(g_wnd, kChargeTimer);
-}
-
-void SetAnimateCharging(bool on) {
-    g_animateCharging = on;
-    UpdateChargeTimer();
-    PaintAll();
-    if (g_wnd) Reposition();
-}
-
 void SetItems(const std::vector<WidgetItem>& items, const std::wstring& tooltip) {
     g_items = items;
     if (tooltip != g_tipText) {
@@ -2180,16 +1905,10 @@ void SetItems(const std::vector<WidgetItem>& items, const std::wstring& tooltip)
     }
     PaintAll();
     Reposition();
-    UpdateChargeTimer();
     if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) {  // keep an open card up to date
         if (g_cardItem == kCardMessage ? g_items.empty() : g_cardItem < (int)g_items.size()) ShowCard(g_cardStrip, g_cardItem);
         else HideCard();
     }
-}
-
-void SetCardChart(bool chart) {
-    g_chartOn = chart;
-    if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
 }
 
 void SetLightTheme(bool light) {
@@ -2201,110 +1920,6 @@ void SetLightTheme(bool light) {
 void RefreshAccent() {
     if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
 }
-
-void SetBackground(bool on) {
-    g_background = on;
-    PaintAll();
-}
-
-// One line of text with the strip's content (PR #369, for status bars such as YASB): glyph, level, a bolt
-// while charging, "~" for a last known value and "!" when low.
-std::wstring ItemsToText(const std::vector<WidgetItem>& items) {
-    std::wstring out;
-    for (const auto& it : items) {
-        if (!out.empty()) out += L"  ";
-        out += kMouse;
-        out += L' ';
-        if (it.dim && it.percent >= 0) out += L'~';
-        out += it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
-        if (it.charging) {
-            out += L' ';
-            out += kBolt;
-        }
-        if (it.low) out += L'!';
-    }
-    return out;
-}
-
-
-void SetStyle(Style style) {
-    g_style = style;
-    PaintAll();
-    if (g_wnd) Reposition();
-}
-
-void SetShowPercentSign(bool on) {
-    g_showPercentSign = on;
-    PaintAll();
-    if (g_wnd) Reposition();
-}
-
-void SetMakeRoom(bool on) {
-    g_makeRoom = on;
-    g_lastW = -1;  // force a re-position
-    if (g_wnd) Reposition();
-}
-
-void SetVerticalPlace(VerticalPlace place) {
-    g_place = place;
-    if (g_wnd) Reposition();
-}
-
-bool Vertical() { return g_wnd && g_vertical; }
-
-void ApplyLeftSpot() {
-    // The last two: crowding checks the task buttons, and a dragged spot steps around them.
-    bool on = g_farLeft || g_beforeApps || g_afterApps || g_ringWhenCrowded || LoadAlong() >= 0;
-    AcquireSRWLockExclusive(&g_wbLock);
-    g_wbFarLeft = on;  // measure the primary taskbar too
-    ReleaseSRWLockExclusive(&g_wbLock);
-    if (on && g_wbWake) SetEvent(g_wbWake);  // measure the taskbar now, not in 5 s
-    if (g_wnd) Reposition();
-}
-
-void SetFarLeft(bool on) {
-    g_farLeft = on;
-    ApplyLeftSpot();
-}
-
-void SetBeforeApps(bool on) {
-    g_beforeApps = on;
-    ApplyLeftSpot();
-}
-
-void SetAfterApps(bool on) {
-    g_afterApps = on;
-    ApplyLeftSpot();
-}
-
-void SetHeightOffset(int px) {
-    g_heightOffset = std::clamp(px, -40, 40);
-    if (!g_wnd) return;
-    PaintAll();
-}
-
-void SetRingWhenCrowded(bool on) {
-    g_ringWhenCrowded = on;
-    if (!on && g_autoRing) {
-        g_autoRing = false;
-        if (g_wnd) PaintAll();
-    }
-    ApplyLeftSpot();
-}
-
-void SetMonitorChoice(const std::wstring& choice) {
-    g_choice = choice.empty() ? L"all" : choice;
-    SyncMirrors();  // adds, removes or hides strips right away
-    if (g_wnd) Reposition();
-}
-
-void SetDisplayFusionTaskbars(bool on) {
-    g_displayFusion = on;
-    SyncMirrors();
-    if (g_wnd) Reposition();
-}
-
-bool DisplayFusionRunning() { return !DisplayFusionTaskbars(true).empty(); }
 
 int FindMonitor(const std::vector<std::wstring>& ids, const std::wstring& choice) {
     for (size_t i = 0; i < ids.size(); i++)
@@ -2318,13 +1933,6 @@ int FindMonitor(const std::vector<std::wstring>& ids, const std::wstring& choice
                 found = (int)i;
             }
     return found;
-}
-
-std::vector<MonitorOption> OtherMonitors() {
-    std::vector<MonitorOption> out;
-    for (HWND b : SecondaryTaskbars()) out.push_back({ MonitorId(b), MonitorLabel(b) });
-    std::sort(out.begin(), out.end(), [](const MonitorOption& a, const MonitorOption& b) { return a.label < b.label; });
-    return out;
 }
 
 // Other apps can put their own small windows into the taskbar next to the notification area (network
@@ -2360,7 +1968,7 @@ std::vector<RECT> OtherAppWidgets(HWND taskbar, const RECT& bar, bool vertical) 
 }
 
 int StepPastOtherWidgets(int edge, const RECT& bar, bool vertical, bool rtl) {
-    if (!g_makeRoom || !g_wnd) return edge;
+    if (!g_wnd) return edge;
     std::vector<RECT> others = OtherAppWidgets(g_taskbar, bar, vertical);
     for (int pass = 0; pass < 8; pass++) {
         bool moved = false;
@@ -2380,17 +1988,6 @@ int StepPastOtherWidgets(int edge, const RECT& bar, bool vertical, bool rtl) {
     }
     return edge;
 }
-
-std::wstring MonitorIdAt(POINT pt) {
-    HWND under = GetAncestor(WindowFromPoint(pt), GA_ROOT);
-    wchar_t cls[32] = {};
-    if (!under || !GetClassNameW(under, cls, ARRAYSIZE(cls))) return L"";
-    if (wcscmp(cls, L"Shell_TrayWnd") && wcscmp(cls, L"Shell_SecondaryTrayWnd") && !(g_displayFusion && IsDisplayFusionTaskbar(under)))
-        return L"";
-    return MonitorId(under);
-}
-
-int TaskbarCount() { return 1 + (int)SecondaryTaskbars().size(); }
 
 bool Reposition() {
     if (!Alive()) return false;
@@ -2413,9 +2010,8 @@ bool Reposition() {
     if (!g_painted || g_size.cx <= 0 || g_size.cy <= 0) return true;
     RECT dragged{};
     if (DraggedRect(g_taskbar, g_size, dragged)) {  // dropped there with the mouse
-        ReserveBottom(0);
-        if (g_fill || g_autoRing) {
-            g_fill = g_autoRing = false;
+        if (g_autoRing) {
+            g_autoRing = false;
             Paint();
             return true;  // placed on the next pass, at the new size
         }
@@ -2458,29 +2054,10 @@ bool Reposition() {
         top = std::clamp(top, 0, (int)std::max<LONG>(0, client.bottom - g_size.cy));
         // Windows 11: the centred task list grows down to the tray and would end up under the column.
         // When that happens, move to the free end of the bar above the first button, if the column fits.
-        // The menu can also pin the column to the top, keep it above the tray, or give it the bottom of the bar.
         AcquireSRWLockShared(&g_wbLock);
         Column col = g_column;
         ReleaseSRWLockShared(&g_wbLock);
-        bool bottom = g_place == widget::VerticalPlace::Bottom && !g_rebar && g_size.cy > 0 &&
-                      g_size.cy < client.bottom / 2;
-        bool wasReserved = g_reserved;  // the content has had a pass to move up
-        ReserveBottom(bottom ? g_size.cy : 0);
-        COLORREF fill = 0;
-        bool sampled = bottom && wasReserved && SampleBarColor(bar, bar.bottom - g_size.cy, fill);
-        bool changed = sampled && (!g_fill || abs(GetRValue(fill) - GetRValue(g_fillColor)) > 4 ||
-                                   abs(GetGValue(fill) - GetGValue(g_fillColor)) > 4 ||
-                                   abs(GetBValue(fill) - GetBValue(g_fillColor)) > 4);
-        if (changed || (!bottom && g_fill)) {
-            g_fill = bottom;
-            g_fillColor = fill;
-            Paint();
-        }
-        if (bottom) {
-            top = client.bottom - g_size.cy;
-        } else if (g_place == widget::VerticalPlace::Top) {
-            top = 0;
-        } else if (g_place == widget::VerticalPlace::Auto && !g_rebar && col.bar == g_taskbar && col.measured &&
+        if (!g_rebar && col.bar == g_taskbar && col.measured &&
                    col.any) {
             POINT first{ bar.left, col.top }, last{ bar.left, col.bottom };
             ScreenToClient(g_taskbar, &first);
@@ -2508,8 +2085,6 @@ bool Reposition() {
         SetWindowPos(g_wnd, HWND_TOP, left, top, g_size.cx, g_size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         return true;
     }
-    ReserveBottom(0);  // the taskbar was moved from a vertical edge to a horizontal one
-    if (g_fill) { g_fill = false; Paint(); }
     // Right-to-left Windows (Hebrew, Arabic) mirrors the taskbar: client x runs from the screen's right
     // edge, so a window's client-space left edge is its screen-space right edge.
     bool rtl = GetWindowLongW(g_taskbar, GWL_EXSTYLE) & WS_EX_LAYOUTRTL;
@@ -2554,11 +2129,9 @@ bool Reposition() {
         left = g_lastLeft;
     }
 
-    int farX = 0;
-    bool atFarLeft = !rtl && (g_farLeft || g_beforeApps || g_afterApps) && FarLeftX(g_taskbar, g_size.cx, farX);
     // Not enough room: the strip would reach over the task buttons. The narrower ring style is used until there is
     // room again for the chosen style (with some slack, so it does not flip back and forth).
-    if (!rtl && !atFarLeft && g_ringWhenCrowded && g_style == widget::Style::Icon) {
+    if (!rtl) {
         int tasksRight = INT_MIN;
         AcquireSRWLockShared(&g_wbLock);
         for (const auto& sp : g_spans)
@@ -2573,17 +2146,10 @@ bool Reposition() {
             if (!g_autoRing && crowded) { g_autoRing = true; PaintAll(); return true; }
             if (g_autoRing && roomy) { g_autoRing = false; PaintAll(); return true; }
         }
-    } else if (g_autoRing && (g_style != widget::Style::Icon || !g_ringWhenCrowded)) {
-        g_autoRing = false;
-    }
-    if (atFarLeft) {
-        POINT fp{ farX, bar.top };
-        ScreenToClient(g_taskbar, &fp);
-        left = fp.x;
     }
 
     // Windows 10: Explorer re-expands the task buttons on its own layout passes; narrow them again.
-    if (!atFarLeft && g_rebar && IsWindow(g_rebar)) {
+    if (g_rebar && IsWindow(g_rebar)) {
         RECT rr;
         GetWindowRect(g_rebar, &rr);
         POINT tl{ rtl ? rr.right : rr.left, rr.top };
@@ -2606,17 +2172,6 @@ bool Reposition() {
     return true;
 }
 
-// ---- for other strips on the taskbar (the Now Playing strip) ----------------------------------------------------
-
-void MeasureTaskbars(const std::vector<HWND>& bars) {
-    AcquireSRWLockExclusive(&g_wbLock);
-    bool changed = g_wbExtra != bars;
-    g_wbExtra = bars;
-    ReleaseSRWLockExclusive(&g_wbLock);
-    if (!bars.empty()) StartLookupThread();
-    if (changed && g_wbWake) SetEvent(g_wbWake);  // measure the new taskbars now, not in a few seconds
-}
-
 bool CoveredByOthers(HWND w) {
     const DWORD self = GetCurrentProcessId();
     for (HWND above = GetWindow(w, GW_HWNDPREV); above; above = GetWindow(above, GW_HWNDPREV)) {
@@ -2627,7 +2182,7 @@ bool CoveredByOthers(HWND w) {
     return false;
 }
 
-bool ReadBar(HWND bar, strip_place::Taskbar& out, bool withStrips) {
+bool ReadBar(HWND bar, strip_place::Taskbar& out) {
     RECT br{};
     if (!bar || !IsWindow(bar) || !IsWindowVisible(bar) || !GetWindowRect(bar, &br) || br.right <= br.left || br.bottom <= br.top)
         return false;
@@ -2685,40 +2240,7 @@ bool ReadBar(HWND bar, strip_place::Taskbar& out, bool withStrips) {
         RECT sr{};
         if (start && IsWindowVisible(start) && GetWindowRect(start, &sr) && sr.right > sr.left) out.others.push_back(conv(sr));
     }
-    // The battery strip (or its copy on this monitor's taskbar), and other apps' widgets while "Make room" is on.
-    for (HWND c = withStrips ? FindWindowExW(bar, nullptr, kClass, nullptr) : nullptr; c; c = FindWindowExW(bar, c, kClass, nullptr)) {
-        RECT r{};
-        if (IsWindowVisible(c) && GetWindowRect(c, &r) && r.right > r.left) out.others.push_back(conv(r));
-    }
-    if (g_makeRoom)
-        for (const RECT& r : OtherAppWidgets(bar, br, v)) out.others.push_back(conv(r));
-    return true;
-}
-
-bool ReadTaskbar(HWND bar, strip_place::Taskbar& out) { return ReadBar(bar, out, true); }
-
-void ClearDraggedSpot() {
-    if (LoadAlong() < 0) return;
-    SaveAlong(-1);
-    g_lastW = -1;
-    for (auto& m : g_mirrors) m.lastLeft = INT_MIN;
-    ApplyLeftSpot();
-}
-
-bool HasDraggedSpot() { return LoadAlong() >= 0; }
-
-const std::wstring& MonitorChoice() { return g_choice; }
-
-std::vector<HWND> OtherTaskbars() { return SecondaryTaskbars(); }
-
-std::wstring MonitorIdOf(HMONITOR mon) { return MonitorId(mon); }
-
-std::wstring TaskbarMonitorId(HWND bar) { return MonitorId(bar); }
-
-bool AccentColor(COLORREF& c) {
-    Rgb rgb{};
-    if (!TaskbarAccent(rgb)) return false;
-    c = RGB(rgb.r, rgb.g, rgb.b);
+    for (const RECT& r : OtherAppWidgets(bar, br, v)) out.others.push_back(conv(r));
     return true;
 }
 

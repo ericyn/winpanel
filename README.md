@@ -9,7 +9,7 @@ Connect the 2.4 GHz receiver and wake the mouse. If BatteryHub is running, exit 
 - **Installer** — Run `BatteryMonitor-Setup-<version>.exe` for a Start menu shortcut and an entry in Windows **Installed apps**. Setup offers to start the monitor at sign-in.
 - **Portable** — Extract the entire archive and run `BatteryMonitor.exe`. Keep the `History` folder beside the executable.
 
-Battery Monitor has its own installer ID. It shares BatteryHub's history, some preferences, and a single startup entry. Only one monitor can run at a time. Right-click the percentage and select **Start with Windows** to choose this copy for sign-in. Uninstalling Battery Monitor leaves your readings and preferences in place.
+Battery Monitor has its own installer ID and startup entry. It shares the history file and some preferences with BatteryHub. Only one monitor can run at a time, so enable startup in one app only. Right-click the percentage and select **Start with Windows** to start this copy at sign-in. Uninstalling Battery Monitor leaves your readings and preferences in place.
 
 The monitor runs as a native x64 Windows app. The history window requires the x64 [.NET 10 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and [Windows App Runtime 1.8](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads). Those runtimes load only when you open history.
 
@@ -55,4 +55,4 @@ The tests use simulated HID replies, hidden windows and synthetic samples. See [
 
 ## Credits and license
 
-This Windows fork is based on [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). The Finalmouse driver documents its protocol sources in [finalmouse.cpp](src/drivers/finalmouse.cpp). See the [GPLv3 license](LICENSE), [notices](installer/THIRD_PARTY_NOTICES.txt) and [privacy notes](PRIVACY.md).
+This Windows fork is based on [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). Copyright (C) 2026 BatteryHub contributors. The Finalmouse driver documents its protocol sources in [finalmouse.cpp](src/drivers/finalmouse.cpp). See the [GPLv3 license](LICENSE), [notices](installer/THIRD_PARTY_NOTICES.txt) and [privacy notes](PRIVACY.md).

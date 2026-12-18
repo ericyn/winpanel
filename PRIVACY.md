@@ -6,4 +6,4 @@ The monitor stores time, battery percentage, charging state and a receiver model
 
 Right-click the taskbar percentage to pause recording. Open **Battery history** and choose **Clear history** to remove the saved readings for that mouse.
 
-Preferences live under `HKEY_CURRENT_USER\Software\WirelessBattery`. Enabling **Start with Windows** sets the current user’s `WirelessBattery` startup entry to this executable. That can replace an earlier BatteryHub startup entry. Windows manages startup for packaged installations.
+Preferences live under `HKEY_CURRENT_USER\Software\WirelessBattery`. Enabling **Start with Windows** sets the current user’s `Battery Monitor` startup entry to this executable. During an upgrade, setup removes the old `WirelessBattery` entry only if it points to this installation. Windows manages startup for packaged installations.

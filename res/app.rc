@@ -14,10 +14,10 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "BatteryHub contributors"
+      VALUE "CompanyName", "Battery Monitor contributors"
       VALUE "FileDescription", "Battery Monitor"
       VALUE "InternalName", "BatteryMonitor"
-      VALUE "LegalCopyright", "Copyright (C) 2026 BatteryHub contributors"
+      VALUE "LegalCopyright", "Copyright (C) 2026 Battery Monitor contributors"
       VALUE "ProductName", "Battery Monitor"
       VALUE "FileVersion", WB_VERSION_STRING
       VALUE "ProductVersion", WB_VERSION_STRING

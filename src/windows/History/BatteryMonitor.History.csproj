@@ -10,7 +10,9 @@
     <Nullable>enable</Nullable>
     <ApplicationIcon>..\..\..\res\battery-monitor.ico</ApplicationIcon>
     <Product>Battery Monitor</Product>
-    <Title>Battery Monitor</Title>
+    <Company>Battery Monitor contributors</Company>
+    <AssemblyTitle>Battery Monitor History</AssemblyTitle>
+    <Description>Battery Monitor History</Description>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="..\..\..\res\battery-monitor.ico" Link="battery-monitor.ico" CopyToOutputDirectory="PreserveNewest" />

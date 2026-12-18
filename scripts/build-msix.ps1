@@ -1,14 +1,13 @@
-# Builds dist\BatteryHub-<version>.msix for the Microsoft Store from the already built BatteryMonitor.exe.
+# Builds dist\BatteryMonitor-<version>.msix for the Microsoft Store from the already built BatteryMonitor.exe.
 # The Store signs the package itself, so the .msix is left unsigned. To install it locally for a test,
 # sign a copy with a trusted test certificate (see msix\README.md).
 #
-#   scripts\build-msix.ps1 -Version 1.1.3
-# Identity values default to the Partner Center product "BatteryHub - Wireless Battery Monitor".
+# Supply the identity registered for this fork in Partner Center.
 param(
     [Parameter(Mandatory)][string]$Version,
-    [string]$IdentityName = 'KrisgfxDevelopment.BatteryHub-WirelessBatteryMonit',
-    [string]$Publisher = 'CN=82EFC841-A234-4556-AAF8-559D90E299AC',
-    [string]$PublisherDisplayName = 'Krisgfx Development',
+    [Parameter(Mandatory)][string]$IdentityName,
+    [Parameter(Mandatory)][string]$Publisher,
+    [Parameter(Mandatory)][string]$PublisherDisplayName,
     [string]$DisplayName = 'Battery Monitor'
 )
 $ErrorActionPreference = 'Stop'
@@ -41,7 +40,7 @@ if ($manifest -match '\{\{') { throw "Unfilled value in AppxManifest.xml" }
 [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest, (New-Object Text.UTF8Encoding $false))
 
 New-Item -ItemType Directory -Force (Join-Path $root 'dist') | Out-Null
-$out = Join-Path $root "dist\BatteryHub-$Version.msix"
+$out = Join-Path $root "dist\BatteryMonitor-$Version.msix"
 if (Test-Path $out) { Remove-Item $out -Force }
 & $makeappx.FullName pack /d $stage /p $out /o
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed." }

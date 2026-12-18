@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Microsoft Store package for BatteryHub. scripts/build-msix.ps1 fills in the placeholder values; the
+<!-- Microsoft Store package for Battery Monitor. scripts/build-msix.ps1 fills in the placeholder values; the
      identity values come from Partner Center > Product management > Product identity. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -26,7 +26,7 @@
   </Resources>
 
   <Applications>
-    <Application Id="BatteryHub" Executable="BatteryMonitor.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="BatteryMonitor" Executable="BatteryMonitor.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="{{DisplayName}}"
         Description="Finalmouse battery on the taskbar"
@@ -39,7 +39,7 @@
         <!-- Start with Windows: off until the user turns it on in Settings > Apps > Startup (the app's
              startup setting is managed by Windows). -->
         <desktop:Extension Category="windows.startupTask" Executable="BatteryMonitor.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="BatteryHubStartup" Enabled="false" DisplayName="{{DisplayName}}" />
+          <desktop:StartupTask TaskId="BatteryMonitorStartup" Enabled="false" DisplayName="{{DisplayName}}" />
         </desktop:Extension>
       </Extensions>
     </Application>

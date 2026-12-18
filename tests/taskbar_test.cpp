@@ -31,6 +31,17 @@ int main() {
     int width, height;
     assert(Layout(48, 1080, width, height, L"hidden").empty());
     assert(!Layout(48, 1080, width, height, L"visible").empty());
+    assert(width == 48 && height > 0 && height < 1080);
+    g_items[0].dim = false;
+    g_items[0].charging = true;
+    g_items[0].full = true;
+    g_items[0].percent = 100;
+    auto normal = Layout(1920, 48, width, height, L"visible");
+    assert(normal.size() == 3 && normal[1].barPct == 100);
+    g_autoRing = true;
+    auto ring = Layout(1920, 48, width, height, L"visible");
+    assert(ring.size() == 3 && ring[1].anchor == 0 && ring[2].anchor == 0);
+    g_autoRing = false;
     assert(!GetModuleHandleW(L"Microsoft.UI.Xaml.dll") && !GetModuleHandleW(L"coreclr.dll"));
     struct Counters { PROCESS_MEMORY_COUNTERS_EX basic; SIZE_T resident; ULONG64 shared; } m{};
     m.basic.cb = sizeof(m);
