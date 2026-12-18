@@ -13,7 +13,7 @@ This fork targets Windows 11 x64 and one Finalmouse receiver. Keep device I/O on
 
 ## Before submitting a change
 
-Run `make test` for the simulated receiver, recording, estimates, warning and layout checks. Run `make test-ui` from a Windows desktop session to exercise the hidden taskbar surface, native WinUI controls and repeated viewer startup and shutdown. Tests must leave the real history file and startup entry alone.
+Run `make test` for the simulated receiver, recording, estimates, warning and layout checks. Run `make test-ui` from a Windows desktop session to exercise the hidden taskbar surface, WinUI themes, chart paths, history controls and repeated viewer startup and shutdown. Tests must leave the real history file and startup entry alone.
 
 For hardware testing, record the receiver ID and Windows version. Check sleep, reconnection, USB charging and refresh. Confirm closing history ends `BatteryMonitor.History.exe` while the taskbar icon continues to update.
 
@@ -28,11 +28,13 @@ Microsoft documents [private working set and commit](https://learn.microsoft.com
 Use a clean checkout, the latest serviced .NET 10 SDK, MinGW-w64 and Inno Setup 6 or 7. For example, from PowerShell with the compiler on PATH, run
 
 ```powershell
-.\build.bat 1.0.3
-.\installer\build-installer.ps1 -Version 1.0.3
-.\tests\check-release.ps1 -Version 1.0.3
+.\build.bat 1.0.4
+.\installer\build-installer.ps1 -Version 1.0.4
+.\tests\check-release.ps1 -Version 1.0.4
 ```
 
 The package script stages both downloads together. Its optional `-SignCommand` accepts a local Authenticode signing command with a literal `$f` file placeholder. Signing keys stay off the build runner.
 
-Pushes to main and pull requests build test artifacts. Pushing a version tag such as `v1.0.3` publishes both downloads and their SHA-256 checksums to GitHub Releases after the checks pass. Update the Windows App SDK dependencies and rebuild when shipping runtime fixes. The bundled runtimes do not update with the machine-wide installations.
+Publish into a clean `History` folder. The viewer references the WinUI component and uses generated C#/WinRT bindings so the .NET linker can remove unused code. Linker warnings fail the build. The release test checks the 24 MB installer budget and verifies that the extracted viewer loads its own .NET and Windows App SDK libraries. Keep the bundled runtimes up to date when publishing new versions.
+
+Pushes to main and pull requests build test artifacts and run Setup on a disposable Windows runner. Pushing a version tag such as `v1.0.4` publishes both downloads and their SHA-256 checksums to GitHub Releases after the checks pass.

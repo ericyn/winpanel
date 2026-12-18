@@ -155,19 +155,62 @@ public sealed partial class HistoryWindow : Window
 
     internal void CheckControls()
     {
-        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || AppTitleBar.Title != Title)
+        // A machine-wide runtime must not mask missing files in an offline build.
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern nint GetModuleHandleW(string file);
+        foreach (string name in new[] { "Microsoft.ui.xaml.dll", "Microsoft.WindowsAppRuntime.dll" }) {
+            if (GetModuleHandleW(System.IO.Path.Combine(AppContext.BaseDirectory, name)) == 0)
+                throw new InvalidOperationException($"Expected app-local {name}");
+        }
+        if (!ExtendsContentIntoTitleBar || AppTitleBar.IconSource is null || AppTitleBar.Title != Title ||
+            SystemBackdrop is not MicaBackdrop || Content is not FrameworkElement root)
             throw new InvalidOperationException("Integrated title bar");
+        if (Period.SelectedIndex != 1 || Period.Items.Count != 3 || Clear.Flyout != Confirmation)
+            throw new InvalidOperationException("History controls");
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        SetData(new(256, 90, 0, 12, [new(now - 90000, 99, false), new(now - 60, 88, false), new(now, 90, true)]));
-        DrawPlot(624);
-        if (Plot.Children.Count < 8) throw new InvalidOperationException("Chart");
+        Reading[] samples = [new(now - 8 * 86400, 100, false), new(now - 90000, 99, false),
+                             new(now - 3600, 92, false), new(now - 60, 88, false), new(now, 90, true)];
+        SetData(new(256, 90, 0, 26, samples));
+        if (shown.Length != 4 || values[0].Text != "90%" || values[1].Text != "88%" ||
+            values[2].Text != "99%" || values[3].Text != "-9 pp" || values[4].Text != "4" ||
+            Estimate.Text != "~1 d 2 h" || !Device.Text.Contains("UltralightX"))
+            throw new InvalidOperationException("Weekly summary");
+        foreach (var theme in new[] { ElementTheme.Dark, ElementTheme.Light }) {
+            root.RequestedTheme = theme;
+            root.Measure(new Size(760, 660));
+            root.Arrange(new Rect(0, 0, 760, 660));
+            DrawPlot(624);
+            // The long gap must not become a segment. Only the last segment rises.
+            var paths = Plot.Children.OfType<Path>().ToArray();
+            if (Labels.Children.Count != 5 || paths.Length != 2 ||
+                paths[0].Data is not PathGeometry line || line.Figures.Count != 1 ||
+                paths[1].Data is not PathGeometry rise || rise.Figures.Count != 1 ||
+                paths[1].StrokeDashArray.Count != 2)
+                throw new InvalidOperationException("Chart paths");
+        }
         Period.SelectedIndex = 0;
         Refresh();
-        if (shown.Length != 2 || values[3].Text != "+2 pp") throw new InvalidOperationException("Day filter");
+        if (shown.Length != 3 || values[3].Text != "-2 pp") throw new InvalidOperationException("Day filter");
         Period.SelectedIndex = 2;
         Refresh();
-        if (shown.Length != 3 || !Clear.IsEnabled) throw new InvalidOperationException("Month filter");
+        if (shown.Length != 5 || !Clear.IsEnabled) throw new InvalidOperationException("Month filter");
+        SetData(new(0x301, 90, 1, 26, [samples[^1]]));
+        if (Chart.Visibility != Visibility.Collapsed || !Status.Text.Contains("Charging") ||
+            !Prompt.Text.Contains("Starlight X") || Estimate.Text != "—" || !Clear.IsEnabled)
+            throw new InvalidOperationException("Charging and single sample");
+        int requested = 0;
+        ClearRequested += model => requested = model;
+        CancelClick(this, new RoutedEventArgs());
+        if (requested != 0) throw new InvalidOperationException("Cancel clear");
+        ClearClick(this, new RoutedEventArgs());
+        if (requested != 0x301) throw new InvalidOperationException("Clear selected mouse");
+        SetData(new(256, 88, 4, 26, samples));
+        if (!Status.Text.Contains("Recording paused") || Estimate.Text != "—")
+            throw new InvalidOperationException("Paused recording");
+        SetData(new(256, -1, 2, -1, samples));
+        if (Status.Text != "Sleeping") throw new InvalidOperationException("Sleeping");
         SetData(new(256, -1, 3, -1, []));
-        if (Clear.IsEnabled || Chart.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Empty state");
+        if (Clear.IsEnabled || Chart.Visibility != Visibility.Collapsed || values[4].Text != "0" ||
+            Status.Text != "Receiver disconnected") throw new InvalidOperationException("Empty state");
     }
 }

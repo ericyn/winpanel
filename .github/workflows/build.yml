@@ -36,7 +36,7 @@ jobs:
 
       - name: Build and test the monitor
         shell: msys2 {0}
-        run: make -j2 all test VERSION="$VERSION"
+        run: make -j2 test test-ui VERSION="$VERSION"
 
       - name: Package and check both downloads
         shell: pwsh
@@ -48,6 +48,20 @@ jobs:
           }
           ./installer/build-installer.ps1 -Version $env:VERSION
           ./tests/check-release.ps1 -Version $env:VERSION
+
+      - name: Test Setup on the disposable Windows runner
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP 'Battery Monitor'
+          $installer = ".\dist\BatteryMonitor-Setup-$env:VERSION.exe"
+          $argsSetup = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /NOICONS /TASKS="" /DIR="' + $destination + '"'
+          $setup = Start-Process $installer -ArgumentList $argsSetup -Wait -PassThru
+          if ($setup.ExitCode) { throw "Installation failed: $($setup.ExitCode)" }
+          $monitor = Get-Item "$destination\BatteryMonitor.exe"
+          if ($monitor.VersionInfo.ProductVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
+          $test = Start-Process "$destination\History\BatteryMonitor.History.exe" -ArgumentList '--test' -PassThru
+          if (!$test.WaitForExit(30000)) { $test.Kill(); throw 'Installed viewer timed out' }
+          if ($test.ExitCode) { throw "Installed viewer failed: $($test.ExitCode)" }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -81,7 +95,9 @@ jobs:
           **Recommended** — Download and run **BatteryMonitor-Setup-$version.exe**.
           **Portable** — Extract **BatteryMonitor-$version-portable.zip** and keep the History folder beside BatteryMonitor.exe.
 
-          Both include .NET and WinUI for offline use. Hover over the percentage to see the battery chart, click for history, or right-click for alerts and startup. Exit any other battery monitor first.
+          Both include a compact .NET runtime and WinUI 3 for offline use. To update, close Battery Monitor and run Setup, or extract the portable ZIP into a new folder. Your saved readings and settings carry over.
+
+          Hover over the percentage to see the battery chart, click for history, or right-click for alerts and startup.
 
           These builds are unsigned. SHA256SUMS.txt contains checksums for both downloads." \
             "BatteryMonitor-Setup-$version.exe" "BatteryMonitor-$version-portable.zip" SHA256SUMS.txt

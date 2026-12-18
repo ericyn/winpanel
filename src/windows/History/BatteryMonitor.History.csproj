@@ -9,6 +9,14 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <WindowsPackageType>None</WindowsPackageType>
     <UseWinUI>true</UseWinUI>
+    <!-- Use generated WinRT bindings. The reflection fallback needs generic
+         constructors the linker cannot infer from runtime type arguments. -->
+    <CsWinRTAotOptimizerEnabled>true</CsWinRTAotOptimizerEnabled>
+    <CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
+    <DynamicCodeSupport>false</DynamicCodeSupport>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
     <Nullable>enable</Nullable>
     <ApplicationIcon>..\..\..\res\battery-monitor.ico</ApplicationIcon>
     <Product>Battery Monitor</Product>
@@ -18,8 +26,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="..\..\..\res\battery-monitor.ico" Link="battery-monitor.ico" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260921001" GeneratePathProperty="true" />
+    <!-- The self-contained WinUI component supplies its own runtime dependencies. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" GeneratePathProperty="true" />
   </ItemGroup>
   <Target Name="PublishXaml" AfterTargets="Publish">
     <ItemGroup>
@@ -29,7 +37,7 @@
     <Copy SourceFiles="@(CompiledXaml)" DestinationFolder="$(PublishDir)" />
     <Copy SourceFiles="@(NetRuntime->'%(PackageDirectory)\LICENSE.TXT');@(NetRuntime->'%(PackageDirectory)\THIRD-PARTY-NOTICES.TXT')"
           DestinationFolder="$(PublishDir)Licenses\dotnet" />
-    <Copy SourceFiles="$(PkgMicrosoft_WindowsAppSDK_Runtime)\license.txt;$(PkgMicrosoft_WindowsAppSDK_Runtime)\NOTICE.txt"
+    <Copy SourceFiles="$(PkgMicrosoft_WindowsAppSDK_WinUI)\license.txt;$(PkgMicrosoft_WindowsAppSDK_WinUI)\NOTICE.txt"
           DestinationFolder="$(PublishDir)Licenses\WindowsAppSDK" />
   </Target>
 </Project>

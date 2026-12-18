@@ -22,6 +22,14 @@ foreach ($file in $required) {
 }
 $config = Get-Content -Raw History\BatteryMonitor.History.runtimeconfig.json | ConvertFrom-Json
 if ('Microsoft.NETCore.App' -notin $config.runtimeOptions.includedFrameworks.name) { throw 'History requires bundled .NET.' }
+if ($config.runtimeOptions.configProperties.'System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported' -ne $false) {
+    throw 'Rebuild History with generated WinRT bindings before packaging.'
+}
+foreach ($file in 'DirectML.dll', 'onnxruntime.dll', 'Microsoft.Windows.Widgets.dll') {
+    if (Test-Path -LiteralPath "History\$file") {
+        throw "Found stale runtime file History\$file. Publish into a clean History directory."
+    }
+}
 $viewer = (Get-Item History\BatteryMonitor.History.exe).VersionInfo
 if ($viewer.FileVersion -ne "$Version.0") { throw "Rebuild the viewer for version $Version." }
 

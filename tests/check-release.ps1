@@ -12,6 +12,9 @@ foreach ($name in $setup, $zip) {
 }
 $info = (Get-Item -LiteralPath (Join-Path $dist $setup)).VersionInfo
 if ($info.ProductName.Trim() -ne 'Battery Monitor' -or $info.ProductVersion.Trim() -ne $Version) { throw 'Incorrect installer metadata' }
+$bytes = (Get-Item -LiteralPath (Join-Path $dist $setup)).Length
+Write-Output "Installer size: $bytes bytes"
+if ($bytes -gt 24000000) { throw 'Installer exceeds 24 MB. Check trimming and bundled Windows App SDK components.' }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $stage = Join-Path $root ('build\check release ' + [guid]::NewGuid().ToString('N'))
