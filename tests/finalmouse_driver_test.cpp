@@ -118,11 +118,11 @@ int main() {
     assert(s.percent == 50 && s.millivolts == 3880 && s.charging && !s.asleep && s.connected);
     assert(s.name == L"Finalmouse UltralightX" && s.key == L"finalmouse:0100");
     assert(s.kind == DeviceKind::Mouse && s.via == L"2.4 GHz receiver" && s.graceSec == 1800);
-    assert(s.receiverPath == L"ulx" && s.ulx.dpi == 1600 && s.ulx.hz == 4000);
-    assert(s.ulx.motionSync == 0 && s.ulx.liftOff == 1 && s.ulx.rssi == -35 && s.ulx.Bars() == 4);
-    assert(std::string(s.ulx.mouse) == "8.0.3" && std::string(s.ulx.radio) == "8.0.2" &&
-           std::string(s.ulx.usb) == "1.0");
-    UlxInfo signal;
+    assert(s.receiverPath == L"ulx" && s.info.dpi == 1600 && s.info.hz == 4000);
+    assert(s.info.motionSync == 0 && s.info.liftOffTenths == 10 && s.info.rssi == -35 && s.info.Bars() == 4);
+    assert(std::string(s.info.mouse) == "8.0.3" && std::string(s.info.radio) == "8.0.2" &&
+           std::string(s.info.usb) == "1.0");
+    FinalmouseInfo signal;
     assert(signal.Bars() == 0);
     signal.rssi = -40; assert(signal.Bars() == 3);
     signal.rssi = -50; assert(signal.Bars() == 2);
@@ -204,19 +204,41 @@ int main() {
     ctx = Poll({ slx }, { { L"slx", {
         Ulx(5, Millivolts(4380)),  // ULX report id: ignored on SLX
         Slx(16, Millivolts(1600)),
+        Slx(17, Millivolts(1000)),
         Slx(5, Millivolts(3880)),
         Slx(38, { 76, 0x44, 0x0F }),
+        Slx(11, {'1','.','2','.','1','0','-','b'}), Slx(10, {'1','.','2','.','9'}),
+        Slx(12, {'1','.','2','.','8'}), Slx(18, {0}), Slx(25, {7}), Slx(21, {1}),
+        Slx(36, {1}),
         Slx(37, { 0 }),
+        Slx(13, {221}), // Arrives after charging on the 0300 receiver.
     } } });
     assert(writes.size() == 2 && writes[0].second == Get(0x01, 57) && writes[1].second == Get(0x01, 96));
     assert(ctx.out.size() == 1 && ctx.out[0].percent == 76 && ctx.out[0].millivolts == 0x0F44);
     assert(ctx.out[0].name == L"Finalmouse Starlight X" && ctx.out[0].key == L"finalmouse:0300");
     assert(!ctx.out[0].charging && ctx.IsClaimed(0x361D, 0x0300));
+    const auto info = ctx.out[0].info;
+    assert(ctx.out[0].receiverPath.empty() && info.dpi == 1600 && info.hz == 1000);
+    assert(info.motionSync == 0 && info.liftOffTenths == 7 && info.rssi == -35 && info.Bars() == 4);
+    assert(std::string(info.mouse) == "1.2.8" && std::string(info.radio) == "1.2.10" &&
+           std::string(info.usb) == "1.2.9");
+    for (auto [raw, tenths] : std::vector<std::pair<BYTE, int>>{{1,7}, {2,10}, {3,20}, {13,13}, {255,10}}) {
+        ctx = Poll({ Collection(0x0301, L"slx2") }, { { L"slx2", {
+            Slx(38, {92, 0xdc, 0x10}), Slx(37, {0}), Slx(21, {1}), Slx(25, {raw}),
+            Slx(3, Millivolts(800)), Slx(4, Millivolts(500)), Slx(16, {1}), Slx(17, {1}),
+        } } });
+        assert(ctx.out.size() == 1 && ctx.out[0].info.liftOffTenths == tenths);
+        assert(!ctx.out[0].info.dpi && !ctx.out[0].info.hz);
+    }
+    ctx = Poll({ slx }, { { L"slx", { Slx(16, Millivolts(1600)), Slx(38, {92, 0xdc, 0x10}),
+                                      Slx(36, {0}), Slx(37, {1}), Slx(13, {220}) } } });
+    assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == 92 && !ctx.out[0].charging);
+    assert(ctx.out[0].info.dpi == 1600 && !ctx.out[0].info.Bars() && !ctx.out[0].millivolts);
     // Voltage only: fall back to xpanel's curve once the burst is over.
     ctx = Poll({ Collection(0x0301, L"slx2", 1) }, { { L"slx2", { Slx(37, { 1 }), Slx(5, Millivolts(4276)) } } });
     assert(ctx.out.size() == 1 && ctx.out[0].percent == 88 && ctx.out[0].charging && ctx.out[0].key == L"finalmouse:0301");
 
-    // SLX: the usage is not pinned down. Usage 1 is tried first; a collection that rejects
+    // SLX: usage 1 is tried first. A collection that rejects
     // output report 01 or stays silent is skipped and the next one is used.
     rejectWrites = { L"slx-a" };
     ctx = Poll({ Collection(0x0300, L"slx-b", 2), Collection(0x0300, L"slx-c", 3), Collection(0x0300, L"slx-a", 1) },

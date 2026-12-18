@@ -30,7 +30,7 @@ The taskbar meter uses C++ and Win32. Its hover panel uses acrylic blur when Win
 
 | Action | Result |
 | --- | --- |
-| Hover | See the level and charging state, a 24-hour chart and an estimate when available. UltralightX also shows signal strength, DPI and polling rate. |
+| Hover | See the level and charging state, a 24-hour chart and an estimate when available. Both mice show signal strength, DPI and polling rate in the current source build. |
 | Left-click | Open **Battery history** and select the last 24 hours, 7 days or 30 days. |
 | Right-click | Adjust alerts, battery checks, history recording, startup or supported mouse settings. Choose **Refresh now** for a fresh reading. |
 | Drag | Move the meter along the taskbar. |
@@ -59,7 +59,7 @@ Automatic checks are read-only. When you choose a new mouse setting, Battery Mon
 Expand **Device information** for these readings when available.
 
 - **Battery** includes voltage, estimated discharge in percentage points per hour and time since the last charge. Time since charging requires two consecutive samples, one charging and the next on battery power, no more than an hour apart.
-- **UltralightX** adds DPI, polling rate, wireless signal in dBm, lift-off distance, Motion Sync, connection type and separate firmware versions for the mouse, dongle radio and dongle USB interface.
+- **Mouse and receiver** details include DPI, polling rate, wireless signal in dBm, lift-off distance, Motion Sync, connection type and separate firmware versions for the mouse, dongle radio and dongle USB interface.
 
 The monitor keeps up to 30 days of local history. Turn off **Record battery history** to pause recording and keep existing readings. **Clear history** beside the period selector asks for confirmation and deletes **all saved readings for that mouse**, including readings outside the selected period. Uninstalling leaves readings and preferences in place. See [Privacy](PRIVACY.md).
 
@@ -68,7 +68,9 @@ The monitor keeps up to 30 days of local history. Turn off **Record battery hist
 | Mouse | USB vendor and product IDs | Features |
 | --- | --- | --- |
 | Finalmouse UltralightX | `361D:0100` | Battery, history, signal, device details and quick mouse settings |
-| Finalmouse Starlight X | `361D:0300`, `361D:0301` | Battery, history, estimates and battery details |
+| Finalmouse Starlight X | `361D:0300`, `361D:0301` | Battery, history, estimates, signal and read-only device details |
+
+Starlight X signal and extended device details are available in builds from `main` after v1.1.0. The v1.1.0 downloads show battery details only for this model. Use **Open XPanel** to change Starlight X settings.
 
 The app monitors one receiver. Cable-only readings are unsupported. If the level stays unknown, wake the mouse, reconnect the receiver and choose **Refresh now**.
 

@@ -136,11 +136,7 @@ public sealed partial class HistoryWindow : Window
     private void UpdateDetails(Snapshot snapshot)
     {
         var info = snapshot.Info;
-        for (int i = 0; i < infoValues.Length; i++) {
-            infoValues[i].Text = "—";
-            infoFields[i].Visibility = i < 3 || snapshot.Model == 0x100
-                ? Visibility.Visible : Visibility.Collapsed;
-        }
+        foreach (var value in infoValues) value.Text = "—";
         infoValues[2].Text = SinceCharge(snapshot, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         if (info is null) return;
         if (info.Millivolts > 0) infoValues[0].Text = $"{info.Millivolts / 1000.0:F3} V";
@@ -148,7 +144,7 @@ public sealed partial class HistoryWindow : Window
         if (info.Dpi > 0) infoValues[3].Text = info.Dpi.ToString();
         if (info.Hz > 0) infoValues[4].Text = $"{info.Hz} Hz";
         if (info.Rssi < 0) infoValues[5].Text = $"{info.Rssi} dBm";
-        if (info.LiftOff > 0) infoValues[6].Text = $"{info.LiftOff} mm";
+        if (info.LiftOffTenths > 0) infoValues[6].Text = $"{info.LiftOffTenths / 10.0:0.#} mm";
         infoValues[7].Text = info.MotionSync switch { 0 => "Off", 1 => "On", _ => "—" };
         if ((snapshot.State & 3) < 2) infoValues[8].Text = "2.4 GHz";
         if (info.Mouse.Length > 0) infoValues[9].Text = info.Mouse;
@@ -246,7 +242,7 @@ public sealed partial class HistoryWindow : Window
             Confirmation.Placement != Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight)
             throw new InvalidOperationException("History controls");
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var info = new DeviceInfo(4236, 2, 1600, 4000, 0, 1, -35, "8.0.3", "8.0.2", "8.0.1");
+        var info = new DeviceInfo(4236, 2, 1600, 4000, 0, 10, -35, "8.0.3", "8.0.2", "8.0.1");
         var test = new Snapshot(256, 84, 0, 42, [new(now - 7800, 90, true), new(now - 7200, 90, false)], info);
         SetData(test);
         Details.IsExpanded = true;
@@ -259,9 +255,19 @@ public sealed partial class HistoryWindow : Window
         }
         if (infoValues[1].Text != "~2 pp/h" || infoValues[3].Text != "1600" ||
             infoValues[4].Text != "4000 Hz" || infoValues[5].Text != "-35 dBm" ||
-            infoValues[7].Text != "Off" || infoValues[11].Text != "8.0.1" ||
+            infoValues[6].Text != "1 mm" || infoValues[7].Text != "Off" || infoValues[11].Text != "8.0.1" ||
             SinceCharge(test, now) != "~2 h 0 min" || SinceCharge(test with { Points = [] }, now) != "Not recorded")
             throw new InvalidOperationException("Device information");
+        foreach (int model in new[] { 0x300, 0x301 }) {
+            SetData(test with { Model = model, Info = info with { Hz = 1000, LiftOffTenths = 7, Usb = "1.2.10" } });
+            if (Device.Text != "Finalmouse Starlight X" || infoFields.Any(f => f.Visibility != Visibility.Visible) ||
+                infoValues[4].Text != "1000 Hz" || infoValues[6].Text != $"{0.7:0.#} mm" ||
+                infoValues[11].Text != "1.2.10")
+                throw new InvalidOperationException("Starlight X details");
+            SetData(test with { Model = model, State = 2, Info = null });
+            if (infoValues.Skip(3).Any(v => v.Text != "—"))
+                throw new InvalidOperationException("Stale device information");
+        }
         Details.IsExpanded = false;
         Reading[] samples = [new(now - 8 * 86400, 100, false), new(now - 90000, 99, false),
                              new(now - 3600, 92, false), new(now - 60, 88, false), new(now, 90, true)];

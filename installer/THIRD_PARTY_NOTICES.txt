@@ -17,8 +17,8 @@ https://github.com/xBambooz/FinalmousePollingRateSwitcher
 
 Tabler Icons v3.59.0
 https://github.com/tabler/tabler-icons/tree/v3.59.0/icons/outline
-The history footer combines brand-windows, mouse-2, usb, brand-open-source
-and brand-github with a shared stroke color and weight.
+The history footer combines battery-4, trash-off, recycle, battery-charging
+and battery-exclamation with a shared stroke color and weight.
 
 MIT License
 

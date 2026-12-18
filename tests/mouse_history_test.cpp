@@ -24,7 +24,7 @@ int main() {
     d.kind = DeviceKind::Mouse;
     d.percent = 93;
     d.millivolts = 4236;
-    d.ulx = {1600, 4000, 0, 1, -35, "8.0.3", "8.0.2", "8.0.1"};
+    d.info = {1600, 4000, 0, 10, -35, "8.0.3", "8.0.2", "8.0.1"};
     battery_history::Initialize(true);
     auto& samples = const_cast<battery_history::Store&>(battery_history::GetStore()).samples;
     auto now = std::time(nullptr);

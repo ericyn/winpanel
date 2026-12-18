@@ -7,7 +7,7 @@ namespace BatteryMonitor;
 
 internal readonly record struct Reading(long Time, int Level, bool Charging);
 internal sealed record DeviceInfo(int Millivolts, double Rate, int Dpi, int Hz, int MotionSync,
-    int LiftOff, int Rssi, string Mouse, string Radio, string Usb);
+    int LiftOffTenths, int Rssi, string Mouse, string Radio, string Usb);
 internal sealed record Snapshot(int Model, int Level, int State, double Hours, Reading[] Points,
     DeviceInfo? Info = null);
 
@@ -54,7 +54,7 @@ internal sealed class Feed
                     Snapshot data;
                     bool activate;
                     try {
-                        if (Marshal.ReadInt32(view) != 0x464d0002 || Marshal.ReadInt32(view, 8) == 2) break;
+                        if (Marshal.ReadInt32(view) != 0x464d0003 || Marshal.ReadInt32(view, 8) == 2) break;
                         owner = Marshal.ReadInt32(view, 4);
                         activate = Marshal.ReadInt32(view, 8) == 1;
                         Marshal.WriteInt32(view, 8, 0);
@@ -75,7 +75,7 @@ internal sealed class Feed
                         window.SetData(data);
                         if (test) {
                             if (data.Model != 256 || data.Level != 93 || data.Points.Length != 3 ||
-                                data.Info != new DeviceInfo(4236, 0, 1600, 4000, 0, 1, -35, "8.0.3", "8.0.2", "8.0.1"))
+                                data.Info != new DeviceInfo(4236, 0, 1600, 4000, 0, 10, -35, "8.0.3", "8.0.2", "8.0.1"))
                                 throw new InvalidOperationException("History transfer");
                             window.Close();
                         } else if (activate) window.BringForward();

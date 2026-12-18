@@ -14,10 +14,10 @@ struct Mailbox {
     int model, level, state, count;
     double hours, percentPerHour;
     int millivolts;
-    UlxInfo ulx;
+    FinalmouseInfo info;
     Reading data[battery_history::kMaxSamples];
 };
-static_assert(offsetof(Mailbox, ulx) == 52 && offsetof(Mailbox, data) == 144 && sizeof(Reading) == 16);
+static_assert(offsetof(Mailbox, info) == 52 && offsetof(Mailbox, data) == 144 && sizeof(Reading) == 16);
 using Channel = history_ipc::Channel<Mailbox>;
 inline Channel channel;
 inline std::wstring activeKey;
@@ -57,7 +57,7 @@ inline bool Publish(HWND owner, const DeviceStatus& d, bool record, bool activat
     if (!points.empty() && !VirtualAlloc(b.data, points.size() * sizeof(Reading), MEM_COMMIT, PAGE_READWRITE))
         return false;
     if (b.command == 2) return false;
-    b.magic = 0x464d0002;
+    b.magic = 0x464d0003;
     b.owner = HandleToULong(owner);
     b.model = d.key == L"finalmouse:0100" ? 0x0100 : d.key == L"finalmouse:0301" ? 0x0301 : 0x0300;
     activeKey = d.key;
@@ -67,7 +67,7 @@ inline bool Publish(HWND owner, const DeviceStatus& d, bool record, bool activat
     b.hours = ready ? forecast.hoursRemaining : -1;
     b.percentPerHour = ready ? forecast.percentPerHour : 0;
     b.millivolts = live ? d.millivolts : 0;
-    b.ulx = live ? d.ulx : UlxInfo{};
+    b.info = d.connected ? d.info : FinalmouseInfo{};
     b.count = 0;
     for (const auto& p : points) b.data[b.count++] = {p.timestamp, p.percent, p.charging};
     if (activate) { b.command = 1; AllowSetForegroundWindow(channel.pid); }

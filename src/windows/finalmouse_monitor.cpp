@@ -152,22 +152,24 @@ void Draw(bool hover = false) {
     item.name = mouse.name;
     item.status = Status();
     item.percent = mouse.percent;
-    item.dim = mouse.percent < 0;
-    if (item.dim && lastLevel >= 0 && (mouse.asleep || GetTickCount64() - lastReading < static_cast<ULONGLONG>(mouse.graceSec) * 1000)) {
-        item.percent = lastLevel;
-        item.status += L" (last known)";
+    item.dim = mouse.asleep || mouse.percent < 0;
+    if (item.dim) {
+        if (mouse.asleep || GetTickCount64() - lastReading < static_cast<ULONGLONG>(mouse.graceSec) * 1000) {
+            if (lastLevel >= 0) item.percent = lastLevel;
+            if (item.percent >= 0) item.status += L" (last known)";
+        }
     }
     item.charging = !item.dim && mouse.charging;
     item.full = item.charging && mouse.percent == 100;
     item.low = !item.charging && mouse.percent >= 0 && mouse.percent <= threshold;
     if (mouse.connected) item.info.push_back(L"2.4 GHz receiver");
-    if (hover && !item.dim && mouse.connected) {
-        item.signalBars = mouse.ulx.Bars();
+    if (hover && mouse.connected) {
+        item.signalBars = mouse.info.Bars();
         wstring settings;
-        if (mouse.ulx.dpi) settings = std::to_wstring(mouse.ulx.dpi) + L" DPI";
-        if (mouse.ulx.hz) {
+        if (mouse.info.dpi) settings = std::to_wstring(mouse.info.dpi) + L" DPI";
+        if (mouse.info.hz) {
             if (!settings.empty()) settings += L"  \u00b7  ";
-            settings += std::to_wstring(mouse.ulx.hz) + L" Hz";
+            settings += std::to_wstring(mouse.info.hz) + L" Hz";
         }
         if (!settings.empty()) item.info.push_back(settings);
     }
@@ -262,7 +264,7 @@ void Menu() {
     AppendMenuW(menu, MF_STRING, History, L"Battery &history...");
     SetMenuDefaultItem(menu, History, FALSE);
     // Capture exactly what the user saw, even if a poll completes inside TrackPopupMenuEx.
-    const auto settings = mouse.ulx;
+    const auto settings = mouse.info;
     const auto target = mouse.receiverPath;
     if (mouse.key == L"finalmouse:0100") {
         Presets(menu, Dpi, L"&DPI", ulx::dpiPresets, settings.dpi, L"");
