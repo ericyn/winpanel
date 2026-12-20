@@ -41,151 +41,154 @@
                 <ImageIconSource ImageSource="ms-appx:///winpanel.ico"/>
             </TitleBar.IconSource>
         </TitleBar>
-        <ScrollViewer x:Name="HistoryScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="HistoryContent" Padding="24,12,24,0" Spacing="4" MaxWidth="1050">
-                <Grid x:Name="Heading" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Battery history" Style="{ThemeResource TitleTextBlockStyle}"
-                               VerticalAlignment="Center" TextWrapping="Wrap"/>
-                    <ComboBox x:Name="Period" Grid.Column="1" AutomationProperties.Name="History period"
-                              Width="144" VerticalAlignment="Center" SelectionChanged="RangeChanged">
-                        <ComboBoxItem>Last 24 hours</ComboBoxItem>
-                        <ComboBoxItem>Last 7 days</ComboBoxItem>
-                        <ComboBoxItem>Last 30 days</ComboBoxItem>
-                    </ComboBox>
-                    <Button x:Name="Clear" Grid.Column="2" Content="Clear history…" VerticalAlignment="Center">
-                        <Button.Flyout>
-                            <Flyout x:Name="Confirmation" Placement="BottomEdgeAlignedRight">
-                                <StackPanel Spacing="12" Width="245">
-                                    <TextBlock x:Name="Prompt" TextWrapping="Wrap"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button Content="Cancel" Click="CancelClick"/>
-                                        <Button Content="Clear history" Click="ClearClick"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                </Grid>
-                <Grid x:Name="DeviceRow" ColumnSpacing="10" Margin="0,6,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
-                    </Grid.ColumnDefinitions>
-                    <FontIcon Glyph="&#xE962;" FontSize="16"/>
-                    <TextBlock x:Name="Device" Grid.Column="1" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="Latest" Grid.Column="2" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-                </Grid>
-                <Grid x:Name="Stats" ColumnSpacing="12" Margin="0,0,0,20" SizeChanged="SummaryResized">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Border Style="{StaticResource SummaryCard}">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon x:Name="BatteryIcon" Style="{StaticResource MetricIcon}" Glyph="&#xE850;"/>
-                                <TextBlock Text="Battery level" Style="{StaticResource Caption}"/>
-                            </StackPanel>
-                            <TextBlock x:Name="Level" Grid.Row="1" Style="{StaticResource Metric}"/>
-                            <TextBlock x:Name="Status" Grid.Row="2" Style="{StaticResource Caption}"/>
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="1" Style="{StaticResource SummaryCard}">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Style="{StaticResource MetricIcon}" Glyph="&#xE917;"/>
-                                <TextBlock Text="Time left" Style="{StaticResource Caption}"/>
-                            </StackPanel>
-                            <TextBlock x:Name="Estimate" Grid.Row="1" Style="{StaticResource Metric}"/>
-                            <TextBlock x:Name="Reason" Grid.Row="2" Style="{StaticResource Caption}"/>
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="2" Style="{StaticResource SummaryCard}" ToolTipService.ToolTip="Change in percentage points from the first reading to the last">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Style="{StaticResource MetricIcon}" Glyph="&#xE9D2;"/>
-                                <TextBlock Text="Change" Style="{StaticResource Caption}"/>
-                            </StackPanel>
-                            <TextBlock x:Name="Change" Grid.Row="1" Style="{StaticResource Metric}"/>
-                            <TextBlock x:Name="Extremes" Grid.Row="2" Style="{StaticResource Caption}"/>
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="3" Style="{StaticResource SummaryCard}">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Style="{StaticResource MetricIcon}" Glyph="&#xE81C;"/>
-                                <TextBlock Text="Readings" Style="{StaticResource Caption}"/>
-                            </StackPanel>
-                            <TextBlock x:Name="ReadingCount" Grid.Row="1" Style="{StaticResource Metric}"/>
-                            <TextBlock x:Name="RangeLabel" Grid.Row="2" Style="{StaticResource Caption}"/>
-                        </Grid>
-                    </Border>
-                </Grid>
-                <Border x:Name="HistoryCard" Style="{StaticResource Card}" Padding="16,24,16,16">
-                    <StackPanel Spacing="18">
-                        <Grid x:Name="Chart" ColumnSpacing="10" RowSpacing="7">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <Canvas x:Name="Labels" Width="38" Height="190"/>
-                            <Canvas x:Name="Plot" Grid.Column="1" Height="190" Margin="0,0,5,0"
-                                    SizeChanged="PlotResized" ActualThemeChanged="ThemeChanged"/>
-                            <TextBlock x:Name="Since" Grid.Column="1" Grid.Row="1" Style="{ThemeResource CaptionTextBlockStyle}"/>
-                            <TextBlock Grid.Column="1" Grid.Row="1" Text="Now" HorizontalAlignment="Right" Style="{ThemeResource CaptionTextBlockStyle}"/>
-                        </Grid>
-                        <TextBlock x:Name="Notice" Style="{StaticResource Caption}"/>
-                    </StackPanel>
-                </Border>
-                <Expander x:Name="Details" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                          SizeChanged="DetailsResized" AutomationProperties.Name="Device information">
-                    <Expander.Header>
-                        <StackPanel Orientation="Horizontal" Spacing="14" MinHeight="40">
-                            <FontIcon Glyph="&#xE946;" FontSize="20"/>
-                            <TextBlock Text="Device information" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Expander.Header>
-                    <Grid x:Name="InfoGrid" RowSpacing="14" ColumnSpacing="12" Padding="0,4">
+        <ScrollViewer x:Name="HistoryScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+            <Grid x:Name="HistoryViewport">
+                <StackPanel x:Name="HistoryContent" Padding="24,12,24,0" Spacing="4" MaxWidth="1050" VerticalAlignment="Top">
+                    <Grid x:Name="Heading" ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                            <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
+                        <TextBlock Text="Battery history" Style="{ThemeResource TitleTextBlockStyle}"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="Period" Grid.Column="1" AutomationProperties.Name="History period"
+                                  Width="144" VerticalAlignment="Center" SelectionChanged="RangeChanged">
+                            <ComboBoxItem>Last 24 hours</ComboBoxItem>
+                            <ComboBoxItem>Last 7 days</ComboBoxItem>
+                            <ComboBoxItem>Last 30 days</ComboBoxItem>
+                        </ComboBox>
+                        <Button x:Name="Clear" Grid.Column="2" Content="Clear history…" VerticalAlignment="Center">
+                            <Button.Flyout>
+                                <Flyout x:Name="Confirmation" Placement="BottomEdgeAlignedRight">
+                                    <StackPanel Spacing="12" Width="245">
+                                        <TextBlock x:Name="Prompt" TextWrapping="Wrap"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button Content="Cancel" Click="CancelClick"/>
+                                            <Button Content="Clear history" Click="ClearClick"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
                     </Grid>
-                </Expander>
-                <StackPanel x:Name="Credits" Spacing="3" Margin="0,14,0,0" Padding="0,0,0,22">
-                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center" TextWrapping="Wrap">
-                        <Run x:Name="AppVersion"/><Run Text=" · Independent project with no affiliation to Finalmouse."/>
-                    </TextBlock>
-                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center">
-                        Based on <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/tree/2c90c5c0b35dce82df7c3b0258453d1f63767e13">BatteryHub</Hyperlink> · © 2026 BatteryHub contributors
-                    </TextBlock>
-                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center">
-                        <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/LICENSE">GPLv3 license</Hyperlink>
-                        <Run Text=" · "/>
-                        <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/installer/THIRD_PARTY_NOTICES.txt">Notices</Hyperlink>
-                        <Run Text=" · "/>
-                        <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/PRIVACY.md">Privacy</Hyperlink>
-                        <Run Text=" · "/>
-                        <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/src/drivers/finalmouse.cpp">Protocol sources</Hyperlink>
-                    </TextBlock>
-                    <StackPanel x:Name="FooterMarks" Orientation="Horizontal" HorizontalAlignment="Center"
-                                Margin="0,9,0,0" Spacing="10">
-                        <Path Width="18" Height="18" VerticalAlignment="Top" Margin="0,4,0,0" Fill="#888888"
-                              Data="M0,0H8.5V8.5H0Z M9.5,0H18V8.5H9.5Z M0,9.5H8.5V18H0Z M9.5,9.5H18V18H9.5Z"
-                              AutomationProperties.Name="Windows 11" ToolTipService.ToolTip="Windows 11"/>
-                        <Image x:Name="HardwareMarks" Width="104" Height="32"
-                               AutomationProperties.Name="FCC, CE and crossed-out wheeled bin"
-                               ToolTipService.ToolTip="Mouse hardware markings">
-                            <Image.Source>
-                                <SvgImageSource UriSource="ms-appx:///footer.svg"/>
-                            </Image.Source>
-                        </Image>
+                    <Grid x:Name="DeviceRow" ColumnSpacing="10" Margin="0,6,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE962;" FontSize="16"/>
+                        <TextBlock x:Name="Device" Grid.Column="1" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="Latest" Grid.Column="2" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid x:Name="Stats" ColumnSpacing="12" Margin="0,0,0,20" SizeChanged="SummaryResized">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Border Style="{StaticResource SummaryCard}">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon x:Name="BatteryIcon" Style="{StaticResource MetricIcon}" Glyph="&#xE850;"/>
+                                    <TextBlock Text="Battery level" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="Level" Grid.Row="1" Style="{StaticResource Metric}"/>
+                                <TextBlock x:Name="Status" Grid.Row="2" Style="{StaticResource Caption}"/>
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource SummaryCard}">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Style="{StaticResource MetricIcon}" Glyph="&#xE917;"/>
+                                    <TextBlock Text="Time left" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="Estimate" Grid.Row="1" Style="{StaticResource Metric}"/>
+                                <TextBlock x:Name="Reason" Grid.Row="2" Style="{StaticResource Caption}"/>
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="2" Style="{StaticResource SummaryCard}" ToolTipService.ToolTip="Change in percentage points from the first reading to the last">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Style="{StaticResource MetricIcon}" Glyph="&#xE9D2;"/>
+                                    <TextBlock Text="Change" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="Change" Grid.Row="1" Style="{StaticResource Metric}"/>
+                                <TextBlock x:Name="Extremes" Grid.Row="2" Style="{StaticResource Caption}"/>
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="3" Style="{StaticResource SummaryCard}">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Style="{StaticResource MetricIcon}" Glyph="&#xE81C;"/>
+                                    <TextBlock Text="Readings" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="ReadingCount" Grid.Row="1" Style="{StaticResource Metric}"/>
+                                <TextBlock x:Name="RangeLabel" Grid.Row="2" Style="{StaticResource Caption}"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <Border x:Name="HistoryCard" Style="{StaticResource Card}" Padding="16,24,16,16">
+                        <StackPanel Spacing="18">
+                            <Grid x:Name="Chart" ColumnSpacing="10" RowSpacing="7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Canvas x:Name="Labels" Width="38" Height="190"/>
+                                <Canvas x:Name="Plot" Grid.Column="1" Height="190" Margin="0,0,5,0"
+                                        SizeChanged="PlotResized" ActualThemeChanged="ThemeChanged"/>
+                                <TextBlock x:Name="Since" Grid.Column="1" Grid.Row="1" Style="{ThemeResource CaptionTextBlockStyle}"/>
+                                <TextBlock Grid.Column="1" Grid.Row="1" Text="Now" HorizontalAlignment="Right" Style="{ThemeResource CaptionTextBlockStyle}"/>
+                            </Grid>
+                            <TextBlock x:Name="Notice" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                    </Border>
+                    <Expander x:Name="Details" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              SizeChanged="DetailsResized" AutomationProperties.Name="Device information">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="14" MinHeight="40">
+                                <FontIcon Glyph="&#xE946;" FontSize="20"/>
+                                <TextBlock Text="Device information" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Expander.Header>
+                        <Grid x:Name="InfoGrid" RowSpacing="14" ColumnSpacing="12" Padding="0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                    </Expander>
+                    <StackPanel x:Name="Credits" Spacing="3" Margin="0,14,0,0" Padding="0,0,0,22">
+                        <TextBlock Style="{StaticResource Caption}" TextAlignment="Center" TextWrapping="Wrap">
+                            <Run x:Name="AppVersion"/><Run Text=" · Independent project with no affiliation to Finalmouse."/>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource Caption}" TextAlignment="Center">
+                            Based on <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/tree/2c90c5c0b35dce82df7c3b0258453d1f63767e13">BatteryHub</Hyperlink> · © 2026 BatteryHub contributors
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource Caption}" TextAlignment="Center">
+                            <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/LICENSE">GPLv3 license</Hyperlink>
+                            <Run Text=" · "/>
+                            <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/installer/THIRD_PARTY_NOTICES.txt">Notices</Hyperlink>
+                            <Run Text=" · "/>
+                            <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/PRIVACY.md">Privacy</Hyperlink>
+                            <Run Text=" · "/>
+                            <Hyperlink NavigateUri="https://github.com/ericyn/winpanel/blob/main/src/drivers/finalmouse.cpp">Protocol sources</Hyperlink>
+                        </TextBlock>
+                        <StackPanel x:Name="FooterMarks" Orientation="Horizontal" HorizontalAlignment="Center"
+                                    Margin="0,9,0,0" Spacing="10">
+                            <Path Width="18" Height="18" VerticalAlignment="Top" Margin="0,4,0,0" Fill="#888888"
+                                  Data="M0,0H8.5V8.5H0Z M9.5,0H18V8.5H9.5Z M0,9.5H8.5V18H0Z M9.5,9.5H18V18H9.5Z"
+                                  AutomationProperties.Name="Windows 11" ToolTipService.ToolTip="Windows 11"/>
+                            <Image x:Name="HardwareMarks" Width="104" Height="32"
+                                   AutomationProperties.Name="FCC, CE and crossed-out wheeled bin"
+                                   ToolTipService.ToolTip="Mouse hardware markings">
+                                <Image.Source>
+                                    <SvgImageSource UriSource="ms-appx:///footer.svg"/>
+                                </Image.Source>
+                            </Image>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </ScrollViewer>
     </Grid>
 </Window>

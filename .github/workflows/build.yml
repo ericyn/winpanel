@@ -99,7 +99,7 @@ jobs:
 
           **Mouse controls** — Hover for wireless signal, DPI and polling rate. Right-click to change DPI on either mouse. UltralightX also supports changing polling rate and Motion Sync. Automatic checks are read-only.
 
-          **Battery history** — Click the taskbar percentage to open the WinUI 3 history view. The footer now shows the same Windows logo, FCC, CE and crossed-out bin for both UltralightX and Starlight X. The installed version appears beside the WinPanel name.
+          **Battery history** — Click the taskbar percentage to open the WinUI 3 history view. The page stays at the top and centered horizontally when you resize, maximize or restore the window.
 
           [Features and usage](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)
 

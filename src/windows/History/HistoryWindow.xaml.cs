@@ -292,13 +292,20 @@ public sealed partial class HistoryWindow : Window
             throw new InvalidOperationException("Weekly summary");
         foreach (var theme in new[] { ElementTheme.Dark, ElementTheme.Light }) {
             root.RequestedTheme = theme;
-            foreach (int width in new[] { 832, 540, 760 }) {
+            foreach (int width in new[] { 832, 1640, 2560, 540, 760 }) {
                 ArrangeSummary(width - 48);
-                root.Measure(new Size(width, 660));
-                root.Arrange(new Rect(0, 0, width, 660));
-                // The hidden test window has no active ScrollViewer viewport.
-                HistoryContent.Measure(new Size(width, double.PositiveInfinity));
-                HistoryContent.Arrange(new Rect(0, 0, width, HistoryContent.DesiredSize.Height));
+                int height = width == 2560 ? 1400 : 660;
+                root.Measure(new Size(width, height));
+                root.Arrange(new Rect(0, 0, width, height));
+                // The hidden window has no active ScrollViewer. Simulate its full layout slot.
+                HistoryViewport.Measure(new Size(width, double.PositiveInfinity));
+                double extent = Math.Max(height, HistoryViewport.DesiredSize.Height);
+                HistoryViewport.Arrange(new Rect(0, 0, width, extent));
+                var origin = HistoryContent.ActualOffset;
+                if (Math.Abs(origin.X + HistoryContent.ActualWidth / 2 - width / 2.0) > 1 ||
+                    Math.Abs(origin.Y) > 1 ||
+                    Math.Abs(HistoryContent.ActualWidth - Math.Min(width, HistoryContent.MaxWidth)) > 1)
+                    throw new InvalidOperationException("History content must stay top-aligned and horizontally centered");
                 static double Top(FrameworkElement row) =>
                     Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(row).Y;
                 if (Stats.Children.Count != 4 || Grid.GetRow((Border)Stats.Children[3]) != (width == 540 ? 1 : 0) ||
