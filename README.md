@@ -2,7 +2,16 @@
 
 **A native Windows 11 companion for Finalmouse.** Check your mouse battery from the taskbar, see how long a charge might last, and change DPI without opening a browser.
 
-[Download WinPanel 1.2.4 for Windows x64](https://github.com/ericyn/winpanel/releases/download/v1.2.4/WinPanel-Setup-1.2.4.exe) · [Portable ZIP](https://github.com/ericyn/winpanel/releases/download/v1.2.4/WinPanel-1.2.4-portable.zip) · [Release notes](https://github.com/ericyn/winpanel/releases/tag/v1.2.4) · [SHA-256 checksums](https://github.com/ericyn/winpanel/releases/download/v1.2.4/SHA256SUMS.txt)
+[Download WinPanel 1.2.5 for Windows x64](https://github.com/ericyn/winpanel/releases/download/v1.2.5/WinPanel-Setup-1.2.5.exe) · [Portable ZIP](https://github.com/ericyn/winpanel/releases/download/v1.2.5/WinPanel-1.2.5-portable.zip) · [Release notes](https://github.com/ericyn/winpanel/releases/tag/v1.2.5) · [SHA-256 checksums](https://github.com/ericyn/winpanel/releases/download/v1.2.5/SHA256SUMS.txt)
+
+## What's new in 1.2.5
+
+- **Taskbar recovery.** When Windows Explorer restarts, WinPanel removes duplicate battery meters. If the right-click menu is open, WinPanel waits for you to close it before rebuilding the meter.
+- **Last known battery.** Hover over a dim percentage to see whether the mouse is sleeping or the receiver stopped responding. WinPanel shows the age of the last reading when available. Cached levels stay out of the history graph and time-left estimate.
+- **Charging and alerts.** A confirmed charging report resets the low-battery warning for the next discharge, even if the receiver has not sent a percentage yet. Missing reports never reset the warning or add a history entry.
+
+<details>
+<summary>Earlier updates in 1.2.0–1.2.4</summary>
 
 ## What's new in 1.2.4
 
@@ -27,6 +36,8 @@ The Windows logo and mouse symbols now sit beneath the footer links in battery h
 - **Sleep handling.** When the SLX receiver repeats a cached reading, WinPanel dims the last battery level, hides stale signal strength and skips recording a duplicate.
 - **New name, same data.** WinPanel uses your existing history and preferences. You can keep your readings without importing or converting files.
 
+</details>
+
 ## Install
 
 Use Windows 11 x64 and one supported Finalmouse 2.4 GHz USB receiver. Plug in the receiver and wake the mouse. Cable-only connections are unsupported.
@@ -35,7 +46,7 @@ Use Windows 11 x64 and one supported Finalmouse 2.4 GHz USB receiver. Plug in th
 
 | Download | How to use it |
 | --- | --- |
-| Installer | Run `WinPanel-Setup-1.2.4.exe`. Setup adds a Start menu shortcut and an entry in Installed apps. |
+| Installer | Run `WinPanel-Setup-1.2.5.exe`. Setup adds a Start menu shortcut and an entry in Installed apps. |
 | Portable ZIP | Extract the entire ZIP into a new folder and run `WinPanel.exe`. Keep the `History` folder beside it. Disable startup in the old portable copy before moving. |
 
 Both downloads include .NET 10 and the Windows App Runtime for offline use. The builds are unsigned. Compare the SHA-256 checksum of your download with the value in the release. Run only one copy at a time.
@@ -51,7 +62,7 @@ WinPanel uses C++ and Win32 for the taskbar meter, native context menu and acryl
 | Right-click | Change mouse settings, low-battery alerts, check interval, recording or startup. **Refresh now** gets a fresh reading. |
 | Drag | Move the meter along the taskbar. |
 
-A lightning bolt means charging, a check mark means fully charged, and a dim percentage shows the last known level. A question mark means no reading is available. Wake the mouse and choose **Refresh now**. If Explorer cannot host the meter, use the notification-area icon.
+A lightning bolt means charging, a check mark means fully charged, and a dim percentage shows the last known level. Hover over a dim reading to see why it is stale and how long ago WinPanel measured it. A sleeping receiver can also supply a cached level with no known timestamp. A question mark means no reading is available. Wake the mouse and choose **Refresh now**. If Explorer cannot host the meter, use the notification-area icon.
 
 ## Supported mice
 
@@ -78,20 +89,22 @@ WinPanel keeps up to 30 days of history locally. Turn off **Record battery histo
 
 ## Memory and download size
 
-In a local Windows 11 x64 test of WinPanel 1.2.1, the taskbar process averaged **1.57 MiB** of private working set and peaked at **2.00 MiB** across 59 samples over 73 seconds. These figures exclude the separate WinUI history process, which was open during the test and exits when you close the window. Memory use varies by PC and workload.
+With an UltralightX connected on Windows 11 x64, a local test build of the 1.2.5 changes averaged **1.55 MiB** of private working set for the taskbar process. The highest of 137 samples over 76 seconds was **1.65 MiB**. A separate reading with the right-click menu open was **2.04 MiB**.
 
-See the [release assets](https://github.com/ericyn/winpanel/releases/tag/v1.2.4) for the exact installer and portable ZIP sizes.
+These measurements exclude the separate WinUI 3 history process, which exits when you close the window. Memory use varies by PC and workload.
+
+See the [release assets](https://github.com/ericyn/winpanel/releases/tag/v1.2.5) for the exact installer and portable ZIP sizes.
 
 ## Build and test
 
-Use Windows x64 with the .NET 10 SDK. The first build restores WinUI 3 from NuGet. Run `build.bat 1.2.4` with MinGW-w64 on PATH or `build-msvc.bat 1.2.4` with the Visual C++ desktop tools installed. Both produce `WinPanel.exe` and its companion `History` directory.
+Use Windows x64 with the .NET 10 SDK. The first build restores WinUI 3 from NuGet. Run `build.bat 1.2.5` with MinGW-w64 on PATH or `build-msvc.bat 1.2.5` with the Visual C++ desktop tools installed. Both produce `WinPanel.exe` and its companion `History` directory.
 
 In an MSYS2 MinGW64 or UCRT64 shell, run
 
 ```sh
-make -j4 VERSION=1.2.4
+make -j4 VERSION=1.2.5
 make test
-make test-ui VERSION=1.2.4
+make test-ui VERSION=1.2.5
 ```
 
 The tests use simulated HID replies, hidden windows and synthetic samples. See [Contributing](CONTRIBUTING.md) for the source layout, packaging and memory checks.

@@ -1112,6 +1112,20 @@ void SetPrimaryHidden(bool hide) {
     g_lastW = -1;  // re-place (and show) on the next pass
 }
 
+// A taskbar rebuild can leave orphaned child windows. Only remove strips
+// created on our own UI thread, never another copy's or a tracked mirror.
+void RemoveStrayStrips(HWND bar) {
+    if (!bar) return;
+    std::vector<HWND> stray;
+    for (HWND child = FindWindowExW(bar, nullptr, kClass, nullptr); child;
+         child = FindWindowExW(bar, child, kClass, nullptr)) {
+        if (child == g_wnd || GetWindowThreadProcessId(child, nullptr) != GetCurrentThreadId()) continue;
+        if (std::none_of(g_mirrors.begin(), g_mirrors.end(), [child](const Mirror& m) { return child == m.wnd; }))
+            stray.push_back(child);
+    }
+    for (HWND child : stray) DestroyWindow(child);
+}
+
 void SyncMirrors() {
     std::vector<HWND> all = g_wnd ? SecondaryTaskbars() : std::vector<HWND>{}, bars;
     bool chosenFound = false;
@@ -1145,6 +1159,10 @@ void SyncMirrors() {
         SetSummary(m.wnd);
         g_mirrors.push_back(m);
         PaintMirror(g_mirrors.back());
+    }
+    if (g_wnd) {
+        RemoveStrayStrips(g_taskbar);
+        for (HWND bar : all) RemoveStrayStrips(bar);
     }
     SetMeasureMirrors(!g_mirrors.empty());
     for (auto& m : g_mirrors) PositionMirror(m);
@@ -1361,7 +1379,7 @@ void ShowCard(HWND strip, int item) {
         Mask lv = RenderLine(level, big);
         int lvY = y;
         W = std::max(W, lv.w + 2 * pad);
-        Rgb levelColor = it.low ? red : fg;
+        Rgb levelColor = it.dim ? sub : it.low ? red : fg;
         lines.push_back({ std::move(lv), levelColor, pad, lvY });
         signalBars = std::clamp(it.signalBars, 0, 4);
         if (signalBars) {
@@ -1396,7 +1414,7 @@ void ShowCard(HWND strip, int item) {
             y += lines.back().m.h + Px(6);
             chartY = y;
             chart = it.trend;
-            chartNow = it.percent;
+            chartNow = it.dim ? -1 : it.percent;
             y += Px(56) + Px(4);
             axisLeft = RenderLine(L"24h ago", body);
             axisNow = RenderLine(L"Now", body);
@@ -1406,7 +1424,7 @@ void ShowCard(HWND strip, int item) {
         }
         y += pad - Px(2);
         // the icon goes first, drawn in the device's colour like the strip
-        lines.insert(lines.begin(), Line{ std::move(glyph), fg, pad, glyphY });
+        lines.insert(lines.begin(), Line{ std::move(glyph), it.dim ? sub : fg, pad, glyphY });
     }
     W = std::min(W, maxW);
     int H = y;
@@ -1480,7 +1498,7 @@ void ShowCard(HWND strip, int item) {
         // the past: recorded readings joined when less than 12 hours apart (a mouse asleep overnight is not a gap), up to now
         std::vector<std::pair<double, double>> pts;
         for (const auto& c : chart) pts.push_back({ (double)c.first, (double)c.second });
-        pts.push_back({ 0.0, (double)chartNow });
+        if (chartNow >= 0) pts.push_back({ 0.0, (double)chartNow });
         for (size_t i = 0; i + 1 < pts.size(); i++) {
             if (pts[i + 1].first - pts[i].first > 12 * 3600) { disc(X(pts[i].first), Y(pts[i].second), 1, 200); continue; }
             line(X(pts[i].first), Y(pts[i].second), X(pts[i + 1].first), Y(pts[i + 1].second), 110, false, false);
@@ -1491,7 +1509,8 @@ void ShowCard(HWND strip, int item) {
             line(X(0), Y(chartNow), X(future), Y(endPct), 90, true, false);
             disc(X(future), Y(endPct), Px(2), 140);
         }
-        disc(X(0), Y(chartNow), Px(2) + 1, 255);  // the current level
+        if (chartNow >= 0) disc(X(0), Y(chartNow), Px(2) + 1, 255);
+        else if (!pts.empty()) disc(X(pts.back().first), Y(pts.back().second), Px(2), 180);
         // axis labels: "24h ago" at the left, "Now" under the marker, the time to empty at the right
         lines.push_back({ std::move(axisLeft), sub, cx, axisY });
         int nowLabelX = std::max(cx, std::min(nowX - axisNow.w / 2, cx + cw - axisNow.w));

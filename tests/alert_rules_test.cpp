@@ -52,5 +52,18 @@ int main() {
     assert(!ShouldNotify(s, 20, warned));  // invalid data never alerts
     s.percent = 0;
     assert(ShouldNotify(s, 20, warned));   // 0% is a valid critical reading
+    s.percent = -1;
+    s.charging = true;
+    s.asleep = true;
+    assert(!ShouldNotify(s, 20, warned) && warned);
+    s.asleep = false;
+    s.connected = false;
+    assert(!ShouldNotify(s, 20, warned) && warned);
+    s.connected = true;
+    assert(!ShouldNotify(s, 20, warned) && !warned);
+    s.percent = 12;
+    s.charging = false;
+    assert(ShouldNotify(s, 20, warned));
+    assert(!ShouldNotify(s, 20, warned));
     puts("Low battery alert tests passed");
 }

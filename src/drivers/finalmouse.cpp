@@ -210,6 +210,7 @@ bool Apply(HidDev& d, const Model& m, const Status& st, const finalmouse::Change
 
 bool PollFinalmouse(PollContext& ctx, const finalmouse::Change* change) {
     bool confirmed = false;
+    const Model* chargingOnly = nullptr;
     for (const Model& m : kModels) {
         if (ctx.IsClaimed(kVid, m.pid)) continue;
         auto colls = ctx.Find(kVid, m.pid, [&m](const HidColl& c) {
@@ -243,11 +244,13 @@ bool PollFinalmouse(PollContext& ctx, const finalmouse::Change* change) {
             } else if (st.link == 0) {
                 s.asleep = true;  // the dongle answered, the mouse is asleep or off: keep the last value
             } else {
-                continue;  // no answer: the UI keeps the last reading dimmed during the grace period
+                // A partial reply must not hide a complete one from another collection.
+                if (st.link == 1 && st.charging == 1 && !chargingOnly) chargingOnly = &m;
+                continue;
             }
             // An idle SLX receiver repeats the last battery and signal levels even
             // with no radio link. Keep its settings, but never log a cached sample.
-            if (m.slx && st.link == 0) {
+            if (st.link == 0) {
                 s.asleep = true;
                 st.info.rssi = 0;
             }
@@ -265,6 +268,14 @@ bool PollFinalmouse(PollContext& ctx, const finalmouse::Change* change) {
             if (change) return confirmed;
             break;
         }
+    }
+    if (ctx.out.empty() && chargingOnly) {
+        DeviceStatus s;
+        s.key = L"finalmouse:" + Hex4(chargingOnly->pid);
+        s.name = chargingOnly->name;
+        s.via = L"2.4 GHz receiver";
+        s.charging = true;  // No percentage, history sample or writable path.
+        ctx.Add(s, kVid, chargingOnly->pid);
     }
     return confirmed;
 }

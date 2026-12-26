@@ -26,4 +26,8 @@ struct DeviceStatus {
     bool asleep = false;
     bool charging = false;
     bool full = false;
+
+    bool HasLiveLevel() const {
+        return connected && !asleep && percent >= 0 && percent <= 100;
+    }
 };

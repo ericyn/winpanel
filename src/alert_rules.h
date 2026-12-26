@@ -15,12 +15,14 @@ inline bool ValidOverride(int value) {
     return false;
 }
 
-// This is invoked only for a fresh poll result. Unknown, sleeping and disconnected
+// This is invoked only for a fresh poll result. Missing, sleeping and disconnected
 // readings don't reset the latch: a transient missing report must not spam alerts.
 inline bool ShouldNotify(const DeviceStatus& s, int threshold, bool& warned) {
     if (threshold == kDisabled) { warned = false; return false; }
-    if (!s.connected || s.asleep || s.percent < 0 || s.percent > 100) return false;
+    if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return false;
+    // A confirmed charging report can arrive before the first numeric level.
     if (s.charging) { warned = false; return false; }
+    if (s.percent < 0) return false;
     if (s.percent > threshold + 10) { warned = false; return false; }
     if (s.percent <= threshold && !warned) {
         warned = true;

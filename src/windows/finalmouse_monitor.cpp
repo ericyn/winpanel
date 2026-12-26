@@ -2,6 +2,7 @@
 // in the history viewer. No audio, Bluetooth discovery or update service.
 #include "../drivers/drivers.h"
 #include "../alert_rules.h"
+#include "../last_reading.h"
 #include "../widget.h"
 #include "../memory_trim.h"
 #include "mouse_history.h"
@@ -30,8 +31,10 @@ std::atomic<bool> rescan{true};
 std::atomic<DWORD> seconds{60};
 bool record = true, warned = false, tray = false, alert = false;
 bool previewOnLaunch = false;
-int threshold = 20, lastLevel = -1;
-ULONGLONG lastReading = 0, lastPoll = 0;
+int threshold = 20;
+ULONGLONG lastPoll = 0, lastDraw = 0;
+LastReading lastReading;
+bool rebuildPending = false, menuOpen = false;
 DeviceStatus mouse;
 // One change at a time. Only the polling thread touches the receiver.
 std::atomic<finalmouse::Change*> pending{};
@@ -111,15 +114,18 @@ DWORD WINAPI PollThread(void*) {
 
 wstring Status() {
     if (mouse.asleep) return L"Sleeping";
-    if (!mouse.connected || mouse.percent < 0) return L"Waiting for receiver";
+    if (!mouse.connected) return lastReading.level < 0 ? L"Waiting for receiver" : L"No recent response";
     if (mouse.charging) return mouse.percent >= 100 ? L"Fully charged" : L"Charging";
     return L"";
 }
 
 wstring Summary() {
     wstring text = mouse.name;
-    if (mouse.percent >= 0) text += L"  " + std::to_wstring(mouse.percent) + L"%";
-    if (!Status().empty()) text += L"  " + Status();
+    const auto now = GetTickCount64();
+    const int level = lastReading.DisplayLevel(mouse, now);
+    if (level >= 0) text += L"  " + std::to_wstring(level) + L"%";
+    if (auto status = Status(); !status.empty()) text += L"  " + status;
+    if (!mouse.HasLiveLevel() && level >= 0) text += L"  " + lastReading.Age(now);
     return text;
 }
 
@@ -147,23 +153,19 @@ void TrayIcon(bool show, bool warn = false) {
 }
 
 void Draw(bool hover = false) {
+    lastDraw = GetTickCount64();
     if (!widget::Alive()) { TrayIcon(true); return; }
     WidgetItem item;
     item.name = mouse.name;
     item.status = Status();
-    item.percent = mouse.percent;
-    item.dim = mouse.asleep || mouse.percent < 0;
-    if (item.dim) {
-        if (mouse.asleep || GetTickCount64() - lastReading < static_cast<ULONGLONG>(mouse.graceSec) * 1000) {
-            if (lastLevel >= 0) item.percent = lastLevel;
-            if (item.percent >= 0) item.status += L" (last known)";
-        }
-    }
+    item.percent = lastReading.DisplayLevel(mouse, lastDraw);
+    item.dim = !mouse.HasLiveLevel();
+    if (item.dim && item.percent >= 0) item.info.push_back(lastReading.Age(lastDraw));
     item.charging = !item.dim && mouse.charging;
     item.full = item.charging && mouse.percent == 100;
-    item.low = !item.charging && mouse.percent >= 0 && mouse.percent <= threshold;
+    item.low = !item.dim && !item.charging && mouse.percent <= threshold;
     if (mouse.connected) item.info.push_back(L"2.4 GHz receiver");
-    if (hover && mouse.connected) {
+    if (hover && !item.dim) {
         item.signalBars = mouse.info.Bars();
         wstring settings;
         if (mouse.info.dpi) settings = std::to_wstring(mouse.info.dpi) + L" DPI";
@@ -210,18 +212,13 @@ void OnReading(DeviceStatus d) {
     bool first = !lastPoll;
     lastPoll = now;
     if (d.key.empty()) { d.key = mouse.key; d.name = mouse.name; }
-    if (d.key != mouse.key) { warned = false; lastLevel = -1; }
+    if (d.key != mouse.key) { warned = false; lastReading = {}; }
     bool changed = first || mouse.key != d.key || mouse.percent != d.percent || mouse.charging != d.charging ||
                    mouse.connected != d.connected || mouse.asleep != d.asleep;
     mouse = std::move(d);
-    if (mouse.percent >= 0 && mouse.connected && !mouse.asleep) {
-        lastReading = now;
-        lastLevel = mouse.percent;
-        if (record) battery_history::Observe(mouse.key, mouse.percent, mouse.charging);
-    } else if (!mouse.asleep && lastLevel >= 0 && now - lastReading >= static_cast<ULONGLONG>(mouse.graceSec) * 1000) {
-        lastLevel = -1;
-        changed = true;
-    }
+    lastReading.Observe(mouse, now);
+    if (record && mouse.HasLiveLevel())
+        battery_history::Observe(mouse.key, mouse.percent, mouse.charging);
     const bool preview = first && previewOnLaunch;
     if (changed || widget::Hovering()) Draw(preview || widget::Hovering());
     if (preview) widget::PreviewCard();
@@ -301,8 +298,10 @@ void Menu() {
     if (root) GetClassNameW(root, cls, ARRAYSIZE(cls));
     bool taskbar = !wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd");
     if (taskbar) GetWindowRect(root, &params.rcExclude);
+    menuOpen = true;
     UINT cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_VERTICAL,
                                 pt.x, pt.y, window, taskbar ? &params : nullptr);
+    menuOpen = false;
     DestroyMenu(menu);
     PostMessageW(window, WM_NULL, 0, 0);
     auto request = [&](finalmouse::Setting setting, int previous, int value) {
@@ -345,7 +344,13 @@ void Menu() {
 }
 
 LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
-    if (taskbarCreated && msg == taskbarCreated) { tray = false; LayoutStrip(); return 0; }
+    // Explorer can broadcast synchronously inside the menu's nested message loop.
+    // Coalesce restarts on the existing layout timer instead of reposting the broadcast.
+    if (taskbarCreated && msg == taskbarCreated) {
+        tray = false;
+        rebuildPending = true;
+        return 0;
+    }
     switch (msg) {
         case kResult: {
             std::unique_ptr<DeviceStatus> reading(reinterpret_cast<DeviceStatus*>(lp));
@@ -384,7 +389,20 @@ LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             widget::RefreshAccent();
             return 0;
         case WM_TIMER:
-            if (wp == Layout) LayoutStrip();
+            if (wp == Layout) {
+                if (menuOpen) return 0;
+                if (rebuildPending) {
+                    rebuildPending = false;
+                    widget::Destroy();
+                }
+                LayoutStrip();
+                // Refresh the displayed age and expire missed reports even on hourly polls.
+                const auto now = GetTickCount64();
+                if (!mouse.HasLiveLevel() && lastReading.level >= 0 &&
+                    (lastReading.DisplayLevel(mouse, now) != lastReading.DisplayLevel(mouse, lastDraw) ||
+                     (now - lastReading.tick) / 60000 != (lastDraw - lastReading.tick) / 60000))
+                    Draw(widget::Hovering());
+            }
             else if (wp == Refresh) { KillTimer(h, wp); rescan = true; SetEvent(refresh); }
             else if (wp == AlertTimeout) {
                 KillTimer(h, wp); alert = false;

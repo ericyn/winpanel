@@ -1,15 +1,64 @@
 // Render a real layered strip on a hidden, private taskbar stand-in.
 // This does not register a tray icon or touch Explorer.
 #include "../src/widget.cpp"
+#include "../src/last_reading.h"
 #include <psapi.h>
 #include <cassert>
 #include <cstdio>
 
+static void TestLastReading() {
+    LastReading last;
+    DeviceStatus d;
+    d.percent = 32;
+    last.Observe(d, 100);
+    last.Observe(d, 200); // A fresh report can confirm an unchanged value.
+    d.percent = -1;
+    d.connected = false;
+    last.Observe(d, 300);
+    assert(last.tick == 200 && last.DisplayLevel(d, 60199) == 32);
+    assert(last.Age(60200) == L"Last known: 1 min ago");
+    assert(last.DisplayLevel(d, 1800200) == -1);
+    d.connected = true;
+    d.asleep = true;
+    d.percent = 8;
+    last.Observe(d, 3700000);
+    assert(last.DisplayLevel(d, 3700000) == 32 && last.tick == 200);
+    assert(last.Age(3700000) == L"Last known: 1 h ago");
+    last = {};
+    assert(last.DisplayLevel(d, 3700000) == 8 && last.Age(3700000) == L"Last known");
+}
+
+static void TestStripCleanup(HWND bar, HINSTANCE inst) {
+    WNDCLASSW wc{};
+    wc.hInstance = inst;
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.lpszClassName = kClass;
+    assert(RegisterClassW(&wc));
+    auto makeStrip = [&] {
+        return CreateWindowExW(0, kClass, L"", WS_CHILD, 0, 0, 1, 1, bar, nullptr, inst, nullptr);
+    };
+    g_wnd = makeStrip();
+    auto mirror = makeStrip(), orphan = makeStrip(), second = makeStrip();
+    assert(g_wnd && mirror && orphan && second);
+    g_mirrors.push_back({bar, mirror});
+    RemoveStrayStrips(bar);
+    RemoveStrayStrips(bar);
+    assert(IsWindow(g_wnd) && IsWindow(mirror) && !IsWindow(orphan) && !IsWindow(second));
+    g_mirrors.clear();
+    DestroyWindow(mirror);
+    DestroyWindow(g_wnd);
+    g_wnd = nullptr;
+    UnregisterClassW(kClass, inst);
+}
+
 int main() {
+    TestLastReading();
     auto inst = GetModuleHandleW(nullptr);
     HWND bar = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1920, 48, nullptr, nullptr, inst, nullptr);
     HWND strip = CreateWindowExW(WS_EX_LAYERED, L"STATIC", L"", WS_CHILD, 0, 0, 1, 1, bar, nullptr, inst, nullptr);
     assert(bar && strip);
+    TestStripCleanup(bar, inst);
+    assert(IsWindow(strip));
     WidgetItem mouse;
     mouse.name = L"Finalmouse UltralightX";
     mouse.percent = 93;

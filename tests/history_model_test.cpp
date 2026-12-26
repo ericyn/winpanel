@@ -19,7 +19,10 @@ int main() {
     assert(!UnhexKey("GGGGGGGG", decoded.key));
     assert(!UnhexKey("FFFF", decoded.key));
     Store s;
+    assert(!s.Record({a.key, a.timestamp-120, -1, true}));
     assert(s.Record(a));
+    assert(!s.Record({a.key, a.timestamp+60, -1, true}));
+    assert(s.samples.size() == 1 && !s.samples[0].charging);
     assert(!s.Record(a));
     assert(!s.Record({a.key, a.timestamp+10, 80, true}));
     assert(!s.Record({a.key, a.timestamp+100, 80, false}));

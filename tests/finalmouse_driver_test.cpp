@@ -181,6 +181,14 @@ int main() {
     ctx = Poll({ ulx }, { { L"ulx", { Ulx(36, { 0 }), Ulx(5, Millivolts(0)) } } });
     assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == -1 && ctx.out[0].millivolts == 0);
     assert(ctx.IsClaimed(0x361D, 0x0100));
+    // Even a plausible cached number on a sleeping receiver is not a live reading.
+    ctx = Poll({ulx}, {{L"ulx", {Ulx(36, {0}), Ulx(37, {1}), Ulx(38, {10, 0x2C, 0x0F})}}});
+    assert(ctx.out.size() == 1 && ctx.out[0].asleep && !ctx.out[0].HasLiveLevel() && !ctx.out[0].charging);
+    ctx = Poll({ulx}, {{L"ulx", {Ulx(36, {1}), Ulx(37, {1})}}});
+    assert(ctx.out.size() == 1 && ctx.out[0].charging && !ctx.out[0].HasLiveLevel());
+    assert(ctx.out[0].percent == -1 && ctx.out[0].receiverPath.empty());
+    ctx = Poll({ulx}, {{L"ulx", {Ulx(37, {1})}}});
+    assert(ctx.out.empty()); // No confirmation that the radio link is up.
     // Link up but no level, malformed or out-of-range frames, or silence: nothing is reported or claimed.
     for (auto burst : std::vector<std::vector<std::vector<BYTE>>>{
              { Ulx(36, { 1 }) },
@@ -266,6 +274,11 @@ int main() {
                                       Slx(36, {0}), Slx(37, {1}), Slx(13, {220}) } } });
     assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == 92 && !ctx.out[0].charging);
     assert(ctx.out[0].info.dpi == 1600 && !ctx.out[0].info.Bars() && !ctx.out[0].millivolts);
+    ctx = Poll({slx}, {{L"slx", {Slx(36, {1}), Slx(37, {1})}}});
+    assert(ctx.out.size() == 1 && ctx.out[0].charging && ctx.out[0].percent == -1);
+    ctx = Poll({Collection(0x0300, L"first", 1), slx},
+               {{L"first", {Slx(36, {1}), Slx(37, {1})}}, {L"slx", slxStatus(800, 1)}});
+    assert(ctx.out.size() == 1 && ctx.out[0].HasLiveLevel() && ctx.out[0].percent == 92);
     // Voltage only: fall back to xpanel's curve once the burst is over.
     ctx = Poll({ Collection(0x0301, L"slx2", 1) }, { { L"slx2", { Slx(37, { 1 }), Slx(5, Millivolts(4276)) } } });
     assert(ctx.out.size() == 1 && ctx.out[0].percent == 88 && ctx.out[0].charging && ctx.out[0].key == L"finalmouse:0301");

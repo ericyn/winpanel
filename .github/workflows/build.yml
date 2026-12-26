@@ -97,6 +97,8 @@ jobs:
 
           Both include .NET and WinUI 3 for offline use. If you installed a version before 1.2.0, exit it and remove that installation from Windows Settings first. Setup leaves your saved readings and preferences in place. Select the same sign-in option when installing WinPanel.
 
+          **New in 1.2.5** — WinPanel removes duplicate meters after Explorer restarts. Hover over a dim percentage to see why the reading is stale and how old it is, when known. Confirmed charging resets low-battery alerts even if the percentage is missing.
+
           **Mouse controls** — Hover for wireless signal, DPI and polling rate. Right-click to change DPI on either mouse. UltralightX also supports changing polling rate and Motion Sync. Automatic checks are read-only.
 
           **Battery history** — Click the taskbar percentage to open the WinUI 3 history view. The page stays at the top and centered horizontally when you resize, maximize or restore the window.

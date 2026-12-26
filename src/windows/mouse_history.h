@@ -47,7 +47,7 @@ inline bool Publish(HWND owner, const DeviceStatus& d, bool record, bool activat
     auto now = std::time(nullptr);
     auto points = battery_history::GetStore().For<battery_history::Reading>(
         d.key, now - battery_history::kRetentionSeconds, now);
-    bool live = d.connected && !d.asleep && d.percent >= 0;
+    bool live = d.HasLiveLevel();
     const auto forecast = live && !d.charging && record
         ? battery_history::EstimateSortedRuntime(points, now) : battery_history::RuntimeEstimate{};
     const bool ready = forecast.state == battery_history::RuntimeState::Ready;
@@ -62,7 +62,7 @@ inline bool Publish(HWND owner, const DeviceStatus& d, bool record, bool activat
     b.model = d.key == L"finalmouse:0100" ? 0x0100 : d.key == L"finalmouse:0301" ? 0x0301 : 0x0300;
     activeKey = d.key;
     b.level = d.percent;
-    b.state = !live ? (d.asleep ? 2 : 3) : d.charging ? 1 : 0;
+    b.state = d.asleep ? 2 : !d.connected ? 3 : d.charging ? 1 : live ? 0 : 3;
     if (!record) b.state |= 4;
     b.hours = ready ? forecast.hoursRemaining : -1;
     b.percentPerHour = ready ? forecast.percentPerHour : 0;
